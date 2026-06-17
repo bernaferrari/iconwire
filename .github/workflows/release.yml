@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build CLI
+        working-directory: cli
+        run: cargo build --release
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Build plugin
+        working-directory: plugin
+        run: |
+          chmod +x gradlew
+          ./gradlew buildPlugin --no-daemon
+
+      - name: Package artifacts
+        run: |
+          mkdir -p dist
+          cp cli/target/release/iconwire dist/iconwire-linux-x86_64
+          cp plugin/build/distributions/IconWire-*.zip dist/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

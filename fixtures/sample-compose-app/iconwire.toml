@@ -1,0 +1,8 @@
+module = ":app"
+app_icons_path = "src/main/kotlin/ui/icons/AppIcons.kt"
+font_dir = "src/main/res/font"
+default_style = "outlined"
+default_size = 24
+generate_app_icons = true
+output_mode = "font"
+remove_deprecated_deps = true

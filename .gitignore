@@ -1,0 +1,16 @@
+# Rust
+cli/target/
+
+# Gradle / IntelliJ plugin
+plugin/.gradle/
+plugin/build/
+plugin/.intellijPlatform/
+plugin/out/
+
+# IDE
+.idea/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db

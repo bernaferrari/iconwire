@@ -1,0 +1,85 @@
+<idea-plugin>
+    <id>com.iconwire.plugin</id>
+    <name>IconWire</name>
+    <vendor email="hello@iconwire.dev" url="https://github.com/iconwire/iconwire">IconWire</vendor>
+
+    <description><![CDATA[
+        <p>Material Symbols browser, one-click import, and migration tools for Android/Compose projects.</p>
+        <p>Migrate deprecated <code>material-icons-*</code> dependencies to local variable fonts
+        with auto-generated <code>AppIcons.kt</code> helpers and safe code wiring.</p>
+        <ul>
+            <li>Search 4,000+ Material Symbols via one variable font + codepoints file</li>
+            <li>Live font preview with Outlined / Rounded / Sharp and filled toggle</li>
+            <li>Install font to <code>res/font/</code>, generate <code>AppIcons.kt</code>, insert at cursor</li>
+            <li>Scan &amp; migrate deprecated <code>Icons.Filled.*</code> usages project-wide</li>
+        </ul>
+        <p>Copy <code>iconwire.toml.example</code> to your project root and install the CLI for full functionality.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="android.xml">org.jetbrains.android</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Material Symbols"
+                    anchor="right"
+                    factoryClass="com.iconwire.toolwindow.SymbolsToolWindowFactory"
+                    icon="/icons/iconwire.svg"/>
+
+        <projectConfigurable parentId="tools"
+                             instance="com.iconwire.settings.IconWireSettingsConfigurable"
+                             id="com.iconwire.settings"
+                             displayName="IconWire"/>
+
+        <applicationService serviceImplementation="com.iconwire.services.IconIndexService"/>
+        <applicationService serviceImplementation="com.iconwire.services.SymbolFontService"/>
+        <projectService serviceImplementation="com.iconwire.services.CliService"/>
+        <projectService serviceImplementation="com.iconwire.services.ProjectService"/>
+        <projectService serviceImplementation="com.iconwire.services.SymbolSelectionService"/>
+        <projectService serviceImplementation="com.iconwire.services.PsiIconService"/>
+    </extensions>
+
+    <actions>
+        <group id="IconWire.MainMenu" text="IconWire" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="IconWire.Scan"
+                    class="com.iconwire.actions.ScanAction"
+                    text="Scan for Deprecated Icons"
+                    description="Scan project for deprecated material-icons usage"/>
+            <action id="IconWire.Replace"
+                    class="com.iconwire.actions.ReplaceAction"
+                    text="Replace Icon(s)..."
+                    description="Replace one or all deprecated icons with preview, apply, or force mode"/>
+            <action id="IconWire.Migrate"
+                    class="com.iconwire.actions.MigrateAction"
+                    text="Migrate All Icons..."
+                    description="Full migration: download, wire, and cleanup"/>
+            <action id="IconWire.RefreshIndex"
+                    class="com.iconwire.actions.RefreshIndexAction"
+                    text="Refresh Symbol Index"
+                    description="Download latest Material Symbols index from GitHub"/>
+            <action id="IconWire.Cleanup"
+                    class="com.iconwire.actions.CleanupAction"
+                    text="Cleanup Unused Drawables..."
+                    description="Find and remove unused ic_* VectorDrawable files"/>
+            <separator/>
+            <action id="IconWire.OpenToolWindow"
+                    class="com.iconwire.actions.OpenToolWindowAction"
+                    text="Open Material Symbols"
+                    description="Open the Material Symbols tool window"/>
+        </group>
+
+        <action id="IconWire.InsertAtCursor"
+                class="com.iconwire.actions.InsertAtCursorAction"
+                text="Insert Material Symbol..."
+                description="Insert last selected symbol, or open the browser">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+
+        <action id="IconWire.MigrateUsage"
+                class="com.iconwire.actions.MigrateUsageAction"
+                text="Migrate to Material Symbol"
+                description="Replace this Icons.* usage with local Material Symbol">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

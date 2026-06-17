@@ -1,0 +1,3 @@
+<idea-plugin>
+    <depends>org.jetbrains.android</depends>
+</idea-plugin>

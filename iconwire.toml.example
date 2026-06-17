@@ -1,0 +1,24 @@
+# IconWire configuration — copy to iconwire.toml in your project root
+
+module = ":app"
+# package = "com.example.app"   # optional — auto-detected from Gradle/Manifest if omitted
+
+# Paths: module-relative when `module` is set, otherwise project-relative
+drawable_dir = "app/src/main/res/drawable"
+app_icons_path = "src/main/kotlin/ui/icons/AppIcons.kt"
+font_dir = "app/src/main/res/font"
+
+default_style = "outlined"   # outlined | rounded | sharp
+default_size = 24
+naming_template = "ic_{name}_{style}_{size}"
+
+generate_app_icons = true
+prefer_compose = true
+output_mode = "font"         # font (default) | xml
+remove_deprecated_deps = true
+
+ignore_icons = []
+
+[icon_mappings]
+# Override Compose name → symbol name mapping
+# Add = "add_circle"

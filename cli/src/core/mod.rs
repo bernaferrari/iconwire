@@ -1,0 +1,11 @@
+pub mod app_icons;
+pub mod apply;
+pub mod assets;
+pub mod fetcher;
+pub mod font;
+pub mod git;
+pub mod gradle;
+pub mod package_detect;
+pub mod scanner;
+pub mod symbols;
+pub mod wiring;
