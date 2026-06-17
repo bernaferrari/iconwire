@@ -36,12 +36,24 @@ Install `plugin/build/distributions/IconWire-0.1.0.zip` via **Settings → Plugi
 
 Targets **Android Studio 2026.1+** (`sinceBuild 261`). Configure CLI path in **Settings → IconWire** if not on PATH.
 
+### 4. VS Code
+
+```bash
+cd vscode
+npm install && npm run compile
+```
+
+Open the `vscode/` folder and press **F5** to launch the Extension Development Host, or package with `npx vsce package`. See [vscode/README.md](vscode/README.md).
+
+Requires the CLI on PATH. Provides diagnostics, quick-fix migration, and a full Material Symbols browser in the activity bar.
+
 ## Architecture
 
 ```
 iconwire/
 ├── cli/                        # Rust CLI — scan, import, replace, migrate
 ├── plugin/                     # Android Studio plugin — symbol browser + IDE actions
+├── vscode/                     # VS Code extension — diagnostics, quick fixes, symbol browser
 ├── fixtures/sample-compose-app/ # Smoke-test fixture project
 └── scripts/smoke-test.sh       # End-to-end CLI verification
 ```
@@ -145,6 +157,9 @@ cd cli && cargo test && cargo clippy -- -D warnings
 
 # Plugin tests + build
 cd plugin && ./gradlew test buildPlugin
+
+# VS Code extension compile
+cd vscode && npm install && npm run compile
 ```
 
 CI runs on every push/PR. Tag `v*` to trigger a GitHub Release with the CLI binary and plugin zip.

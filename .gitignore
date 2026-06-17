@@ -1,6 +1,11 @@
 # Rust
 cli/target/
 
+# VS Code extension
+vscode/node_modules/
+vscode/out/
+vscode/*.vsix
+
 # Gradle / IntelliJ plugin
 plugin/.gradle/
 plugin/build/

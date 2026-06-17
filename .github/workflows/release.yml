@@ -31,11 +31,23 @@ jobs:
           chmod +x gradlew
           ./gradlew buildPlugin --no-daemon
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build VS Code extension
+        working-directory: vscode
+        run: |
+          npm install
+          npm run compile
+          npx --yes @vscode/vsce package --no-dependencies -o iconwire-vscode.vsix
+
       - name: Package artifacts
         run: |
           mkdir -p dist
           cp cli/target/release/iconwire dist/iconwire-linux-x86_64
           cp plugin/build/distributions/IconWire-*.zip dist/
+          cp vscode/iconwire-vscode.vsix dist/
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

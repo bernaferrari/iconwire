@@ -1,0 +1,127 @@
+{
+  "name": "iconwire",
+  "displayName": "IconWire",
+  "description": "Material Symbols browser and migration tools for Kotlin/Compose — powered by the iconwire CLI",
+  "version": "0.1.0",
+  "publisher": "iconwire",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Snippets"
+  ],
+  "activationEvents": [
+    "onLanguage:kotlin",
+    "workspaceContains:iconwire.toml"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "iconwire.scan",
+        "title": "IconWire: Scan for Deprecated Icons",
+        "icon": "$(search)"
+      },
+      {
+        "command": "iconwire.migrateDryRun",
+        "title": "IconWire: Preview Full Migration"
+      },
+      {
+        "command": "iconwire.migrate",
+        "title": "IconWire: Migrate All Icons"
+      },
+      {
+        "command": "iconwire.openSymbolBrowser",
+        "title": "IconWire: Open Material Symbols Browser",
+        "icon": "$(symbol-misc)"
+      },
+      {
+        "command": "iconwire.refreshIndex",
+        "title": "IconWire: Refresh Symbol Index"
+      },
+      {
+        "command": "iconwire.insertSymbol",
+        "title": "IconWire: Insert Symbol at Cursor"
+      },
+      {
+        "command": "iconwire.importAndInsert",
+        "title": "IconWire: Import & Insert Symbol"
+      }
+    ],
+    "views": {
+      "iconwire": [
+        {
+          "type": "webview",
+          "id": "iconwire.symbolBrowser",
+          "name": "Material Symbols"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "iconwire",
+          "title": "IconWire",
+          "icon": "media/iconwire.svg"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "IconWire",
+      "properties": {
+        "iconwire.cliPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the iconwire CLI binary. Leave empty to auto-detect."
+        },
+        "iconwire.scanOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Scan Kotlin files for deprecated Icons.* usage on save."
+        },
+        "iconwire.defaultStyle": {
+          "type": "string",
+          "enum": ["outlined", "rounded", "sharp"],
+          "default": "outlined"
+        },
+        "iconwire.defaultSize": {
+          "type": "number",
+          "default": 24,
+          "minimum": 20,
+          "maximum": 48
+        },
+        "iconwire.preferFilled": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "iconwire.insertSymbol",
+          "when": "editorLangId == kotlin",
+          "group": "iconwire@1"
+        },
+        {
+          "command": "iconwire.importAndInsert",
+          "when": "editorLangId == kotlin",
+          "group": "iconwire@2"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package",
+    "lint": "tsc -p ./ --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.7.2"
+  }
+}
