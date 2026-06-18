@@ -5,12 +5,30 @@
   "version": "0.1.0",
   "publisher": "iconwire",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iconwire/iconwire.git"
+  },
+  "homepage": "https://github.com/iconwire/iconwire#readme",
+  "bugs": {
+    "url": "https://github.com/iconwire/iconwire/issues"
+  },
+  "keywords": [
+    "kotlin",
+    "compose",
+    "material-icons",
+    "material-symbols",
+    "android",
+    "migration"
+  ],
+  "icon": "media/iconwire.svg",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
     "Other",
-    "Snippets"
+    "Snippets",
+    "Linters"
   ],
   "activationEvents": [
     "onLanguage:kotlin",
@@ -48,6 +66,10 @@
       {
         "command": "iconwire.importAndInsert",
         "title": "IconWire: Import & Insert Symbol"
+      },
+      {
+        "command": "iconwire.cleanup",
+        "title": "IconWire: Cleanup Unused ic_* Drawables"
       }
     ],
     "views": {
@@ -117,7 +139,7 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "vscode:prepublish": "npm run compile",
-    "test": "tsc -p ./ && node --test out/config.test.js out/quickFix.test.js",
+    "test": "tsc -p ./ && node --test out/*.test.js",
     "package": "vsce package",
     "lint": "tsc -p ./ --noEmit"
   },

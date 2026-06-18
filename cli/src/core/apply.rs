@@ -162,7 +162,12 @@ pub fn apply_wiring(
     options: ApplyOptions,
     filter: Option<&HashSet<String>>,
 ) -> Result<Vec<FileChange>> {
-    ensure_git_clean(project, options.force, options.dry_run)?;
+    ensure_git_clean(
+        project,
+        options.force,
+        options.dry_run,
+        options.auto_yes,
+    )?;
 
     let codepoints = load_codepoints()?.icons;
     let app_icons_package = if use_app_icons {

@@ -86,6 +86,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await symbolProvider.insertFromContext(true);
       }
     }),
+    vscode.commands.registerCommand("iconwire.cleanup", () => runCleanup()),
     vscode.commands.registerCommand("iconwire.quickFixMigrate", (composeName: string) => {
       const cli = getCli();
       if (!cli) {
@@ -162,6 +163,45 @@ async function runScan(showSummary = true): Promise<void> {
     vscode.window.showInformationMessage(
       `IconWire: ${usageCount} deprecated icon usage(s), ${depCount} Gradle dep(s).`,
     );
+  }
+}
+
+async function runCleanup(): Promise<void> {
+  const cli = getCli();
+  if (!cli) {
+    return;
+  }
+
+  const answer = await vscode.window.showWarningMessage(
+    "Delete unused legacy ic_* XML drawables? (Font-mode projects rarely need this.)",
+    { modal: true },
+    "Preview",
+    "Delete",
+  );
+  if (!answer) {
+    return;
+  }
+
+  const apply = answer === "Delete";
+  const result = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: apply ? "IconWire: cleaning up drawables…" : "IconWire: cleanup preview…",
+    },
+    () => cli.cleanup(apply),
+  );
+
+  const channel = getOutputChannel();
+  channel.clear();
+  channel.appendLine(result.stdout || result.stderr);
+  channel.show(true);
+
+  if (result.success) {
+    vscode.window.showInformationMessage(
+      apply ? "IconWire cleanup complete." : "IconWire cleanup preview complete.",
+    );
+  } else {
+    vscode.window.showErrorMessage("IconWire cleanup failed.");
   }
 }
 

@@ -140,3 +140,17 @@ fun Screen() {
     assert_eq!(changes.len(), 1);
     assert!(changes[0].new_content.contains("AppIcons.HomeIcon"));
 }
+
+#[test]
+fn scan_json_flag_prints_valid_report() {
+    let project = fixture_project();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_iconwire"))
+        .args(["scan", "--project", project.to_str().unwrap(), "--json"])
+        .output()
+        .expect("run iconwire scan --json");
+
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("valid json");
+    assert!(parsed["usages"].as_array().is_some_and(|a| !a.is_empty()));
+}

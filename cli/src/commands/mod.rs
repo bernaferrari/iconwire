@@ -17,7 +17,8 @@ pub fn run(command: Command) -> Result<()> {
             project,
             module,
             export,
-        } => scan::run(project, module, export),
+            json,
+        } => scan::run(project, module, export, json),
         Command::Import {
             icons,
             project,

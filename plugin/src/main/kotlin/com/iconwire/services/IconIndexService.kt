@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.iconwire.model.SymbolEntry
 import com.iconwire.model.SymbolIndex
+import com.iconwire.util.IconSearch
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
@@ -68,16 +69,9 @@ class IconIndexService {
             .filter { icon ->
                 icon.name.contains(q) ||
                     icon.name.replace('_', ' ').contains(q) ||
-                    fuzzyMatch(icon.name, q)
+                    IconSearch.fuzzyMatch(icon.name, q)
             }
-            .sortedBy { icon ->
-                when {
-                    icon.name == q -> 0
-                    icon.name.startsWith(q) -> 1
-                    icon.name.contains(q) -> 2
-                    else -> 3
-                }
-            }
+            .sortedBy { icon -> IconSearch.rank(q, icon.name) }
             .take(limit)
     }
 
@@ -107,11 +101,6 @@ class IconIndexService {
     private fun indexCachePath(): File {
         val home = System.getProperty("user.home")
         return File(home, ".cache/iconwire/symbols-index.json")
-    }
-
-    private fun fuzzyMatch(name: String, query: String): Boolean {
-        val words = query.split(' ', '_', '-').filter { it.isNotBlank() }
-        return words.all { word -> name.contains(word) }
     }
 
     private data class SymbolIndexDto(

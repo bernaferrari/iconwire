@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { IconWireCli } from "./cli";
+import { diagnosticRangeFromUsage } from "./ranges";
 import { ScanReport } from "./types";
 
 import { DEPRECATED_ICON_CODE, DIAGNOSTIC_SOURCE } from "./constants";
@@ -40,13 +41,12 @@ export class IconWireDiagnostics {
 
     for (const usage of report.usages) {
       const filePath = this.resolveFilePath(report.project, usage.file);
-      const startCol = Math.max(usage.column - 1, 0);
-      const endCol = startCol + usage.match_text.length;
+      const coords = diagnosticRangeFromUsage(usage);
       const range = new vscode.Range(
-        Math.max(usage.line - 1, 0),
-        startCol,
-        Math.max(usage.line - 1, 0),
-        endCol,
+        coords.startLine,
+        coords.startCol,
+        coords.endLine,
+        coords.endCol,
       );
 
       const diagnostic = new vscode.Diagnostic(

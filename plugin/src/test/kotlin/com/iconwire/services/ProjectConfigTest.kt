@@ -60,6 +60,15 @@ class ProjectConfigTest {
     }
 
     @Test
+    fun `resolveSymbolName maps compose and custom names`() {
+        val config = ProjectConfig(iconMappings = mapOf("Add" to "add_circle"))
+
+        assertEquals("add_circle", config.resolveSymbolName("Add"))
+        assertEquals("favorite", config.resolveSymbolName("Favorite"))
+        assertEquals("arrow_back", config.resolveSymbolName("arrow_back"))
+    }
+
+    @Test
     fun `defaults match cli defaults when file missing`() {
         val config = ProjectConfig.load(null)
         assertTrue(config.preferCompose)

@@ -36,11 +36,18 @@ class ScanResultDialog(
     }
 
     override fun createCenterPanel(): JComponent {
+        val twoToneCount = report.usages.count { it.style.equals("TwoTone", ignoreCase = true) }
         val summary = buildString {
             append("<html>")
             append("${report.usages.size} usage(s) across ${report.unique_icons.size} unique icon(s)")
             if (report.deprecated_deps.isNotEmpty()) {
                 append("<br><b>${report.deprecated_deps.size}</b> deprecated Gradle dependency(ies)")
+            }
+            if (twoToneCount > 0) {
+                append(
+                    "<br><span style='color:#b58900'>$twoToneCount TwoTone icon(s) will migrate as outlined " +
+                        "(no two-tone font variant).</span>",
+                )
             }
             append("</html>")
         }

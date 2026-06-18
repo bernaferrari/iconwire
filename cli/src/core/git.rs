@@ -57,7 +57,7 @@ pub fn check_git_status(project: &Path) -> Result<GitStatus> {
 }
 
 /// Block apply unless the working tree is clean, `--force` is set, or we're in dry-run.
-pub fn ensure_git_clean(project: &Path, force: bool, dry_run: bool) -> Result<()> {
+pub fn ensure_git_clean(project: &Path, force: bool, dry_run: bool, auto_yes: bool) -> Result<()> {
     if dry_run || force {
         return Ok(());
     }
@@ -65,6 +65,11 @@ pub fn ensure_git_clean(project: &Path, force: bool, dry_run: bool) -> Result<()
     let status = check_git_status(project)?;
 
     if !status.is_repo {
+        if auto_yes {
+            bail!(
+                "--auto-yes requires a git repository. Run `git init` or pass --force to apply without version control."
+            );
+        }
         println!(
             "{}",
             "⚠ Not a git repository — changes cannot be easily reverted. Consider initializing git first."
@@ -90,4 +95,25 @@ pub fn ensure_git_clean(project: &Path, force: bool, dry_run: bool) -> Result<()
         "Commit or stash your changes before applying, or pass --force to override.".yellow()
     );
     bail!("Aborting to prevent mixing uncommitted work with iconwire changes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::tempdir;
+
+    #[test]
+    fn auto_yes_requires_git_repository() {
+        let dir = tempdir().unwrap();
+        let err = ensure_git_clean(dir.path(), false, false, true).unwrap_err();
+        assert!(err.to_string().contains("git repository"));
+    }
+
+    #[test]
+    fn dry_run_skips_git_check_in_non_repo() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("Screen.kt"), "// test").unwrap();
+        ensure_git_clean(dir.path(), false, true, false).expect("dry-run ok");
+    }
 }

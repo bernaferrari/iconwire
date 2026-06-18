@@ -191,47 +191,8 @@ pub fn merge_icon_entries(existing_path: &Path, new_icons: &[IconEntry]) -> Vec<
 
     if existing_path.exists() {
         if let Ok(content) = fs::read_to_string(existing_path) {
-            let font_re = regex::Regex::new(
-                r#"\"([a-z0-9_]+)\"\s+to\s+\"(\\u[0-9A-Fa-f]{4})\""#,
-            )
-            .unwrap();
-            for cap in font_re.captures_iter(&content) {
-                if let (Some(name), Some(lit)) = (cap.get(1), cap.get(2)) {
-                    let hex = lit.as_str().trim_start_matches("\\u").to_lowercase();
-                    map.insert(
-                        snake_to_pascal(name.as_str()),
-                        IconEntry {
-                            compose_name: snake_to_pascal(name.as_str()),
-                            symbol_name: name.as_str().to_string(),
-                            codepoint: hex,
-                            drawable_name: None,
-                            filled: false,
-                            style: IconStyle::Outlined,
-                        },
-                    );
-                }
-            }
-
-            let xml_re = regex::Regex::new(
-                r#"val\s+([A-Za-z0-9]+):\s*Painter[\s\S]*?painterResource\(R\.drawable\.([a-z0-9_]+)\)"#,
-            )
-            .unwrap();
-            for cap in xml_re.captures_iter(&content) {
-                if let (Some(compose), Some(drawable)) = (cap.get(1), cap.get(2)) {
-                    let compose_name = compose.as_str().to_string();
-                    map.insert(
-                        compose_name.clone(),
-                        IconEntry {
-                            compose_name,
-                            symbol_name: drawable.as_str().trim_start_matches("ic_").to_string(),
-                            codepoint: String::new(),
-                            drawable_name: Some(drawable.as_str().to_string()),
-                            filled: false,
-                            style: IconStyle::Outlined,
-                        },
-                    );
-                }
-            }
+            map.extend(parse_existing_font_entries(&content));
+            map.extend(parse_existing_xml_entries(&content));
         }
     }
 
@@ -240,6 +201,78 @@ pub fn merge_icon_entries(existing_path: &Path, new_icons: &[IconEntry]) -> Vec<
     }
 
     map.into_values().collect()
+}
+
+fn parse_existing_font_entries(content: &str) -> BTreeMap<String, IconEntry> {
+    let mut map = BTreeMap::new();
+    let mut codepoints = BTreeMap::new();
+    let cp_re = regex::Regex::new(r#""([a-z0-9_]+)" to "(\\u[0-9A-Fa-f]{4})""#).unwrap();
+    for cap in cp_re.captures_iter(content) {
+        let symbol = cap.get(1).map(|m| m.as_str()).unwrap_or_default();
+        let hex = cap
+            .get(2)
+            .map(|m| m.as_str().trim_start_matches("\\u").to_lowercase())
+            .unwrap_or_default();
+        codepoints.insert(snake_to_pascal(symbol), (symbol.to_string(), hex));
+    }
+
+    let composable_re = regex::Regex::new(
+        r"(?s)@Composable\s+fun\s+(\w+)Icon\(.*?filled:\s*Boolean\s*=\s*(true|false).*?MaterialSymbol\(\w+,\s*fontFamily\s*=\s*MaterialSymbols(Outlined|Rounded|Sharp)FontFamily",
+    )
+    .unwrap();
+
+    for cap in composable_re.captures_iter(content) {
+        let compose_name = cap.get(1).map(|m| m.as_str()).unwrap_or_default().to_string();
+        let filled = cap.get(2).is_some_and(|m| m.as_str() == "true");
+        let style = match cap.get(3).map(|m| m.as_str()).unwrap_or("Outlined") {
+            "Rounded" => IconStyle::Rounded,
+            "Sharp" => IconStyle::Sharp,
+            _ => IconStyle::Outlined,
+        };
+        let (symbol_name, codepoint) = codepoints
+            .get(&compose_name)
+            .cloned()
+            .unwrap_or_else(|| (compose_name.to_lowercase(), String::new()));
+
+        map.insert(
+            compose_name.clone(),
+            IconEntry {
+                compose_name,
+                symbol_name,
+                codepoint,
+                drawable_name: None,
+                filled,
+                style,
+            },
+        );
+    }
+
+    map
+}
+
+fn parse_existing_xml_entries(content: &str) -> BTreeMap<String, IconEntry> {
+    let mut map = BTreeMap::new();
+    let xml_re = regex::Regex::new(
+        r#"val\s+([A-Za-z0-9]+):\s*Painter[\s\S]*?painterResource\(R\.drawable\.([a-z0-9_]+)\)"#,
+    )
+    .unwrap();
+    for cap in xml_re.captures_iter(content) {
+        if let (Some(compose), Some(drawable)) = (cap.get(1), cap.get(2)) {
+            let compose_name = compose.as_str().to_string();
+            map.insert(
+                compose_name.clone(),
+                IconEntry {
+                    compose_name,
+                    symbol_name: drawable.as_str().trim_start_matches("ic_").to_string(),
+                    codepoint: String::new(),
+                    drawable_name: Some(drawable.as_str().to_string()),
+                    filled: false,
+                    style: IconStyle::Outlined,
+                },
+            );
+        }
+    }
+    map
 }
 
 #[cfg(test)]
@@ -272,6 +305,47 @@ mod tests {
         assert!(content.contains("FontVariation.Setting(\"FILL\""));
         assert!(content.contains("filled: Boolean = true"));
         assert!(content.contains("fun HomeIcon("));
+    }
+
+    #[test]
+    fn merge_preserves_filled_and_style_from_existing_file() {
+        let icons = vec![IconEntry {
+            compose_name: "Home".to_string(),
+            symbol_name: "home".to_string(),
+            codepoint: "e88a".to_string(),
+            drawable_name: None,
+            filled: true,
+            style: IconStyle::Rounded,
+        }];
+        let generated = generate_app_icons(
+            std::path::Path::new("/tmp/unused.kt"),
+            Some("com.example.app"),
+            &icons,
+            true,
+            true,
+        )
+        .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("AppIcons.kt");
+        fs::write(&path, generated).unwrap();
+
+        let merged = merge_icon_entries(
+            &path,
+            &[IconEntry {
+                compose_name: "Search".to_string(),
+                symbol_name: "search".to_string(),
+                codepoint: "e8b6".to_string(),
+                drawable_name: None,
+                filled: false,
+                style: IconStyle::Outlined,
+            }],
+        );
+
+        let home = merged.iter().find(|e| e.compose_name == "Home").unwrap();
+        assert!(home.filled);
+        assert_eq!(home.style, IconStyle::Rounded);
+        assert!(merged.iter().any(|e| e.compose_name == "Search"));
     }
 }
 

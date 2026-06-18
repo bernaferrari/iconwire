@@ -68,6 +68,7 @@ iconwire bootstrap
 
 # Scan for deprecated Icons.* usage
 iconwire scan --project .
+iconwire scan --project . --json          # machine-readable stdout
 
 # Install font + generate AppIcons.kt for specific icons
 iconwire import home favorite --style outlined

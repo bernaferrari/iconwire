@@ -225,4 +225,12 @@ export class IconWireCli {
     }
     return this.run(args);
   }
+
+  async cleanup(apply: boolean): Promise<CliResult> {
+    const args = ["cleanup", ...this.projectArgs()];
+    if (apply) {
+      args.push("--apply");
+    }
+    return this.run(args);
+  }
 }

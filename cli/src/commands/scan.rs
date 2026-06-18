@@ -1,13 +1,18 @@
 use anyhow::Result;
 use colored::Colorize;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use crate::config::Config;
 use crate::core::scanner::{group_usages_by_icon, Scanner};
 
-pub fn run(project: PathBuf, module: Option<String>, export: Option<PathBuf>) -> Result<()> {
+pub fn run(
+    project: PathBuf,
+    module: Option<String>,
+    export: Option<PathBuf>,
+    json: bool,
+) -> Result<()> {
     crate::core::assets::ensure_assets_cached(false)?;
-    println!("{}", "🔍 Scanning project for deprecated icon usage...".cyan().bold());
 
     let mut config = Config::load(&project)?;
     if let Some(m) = module {
@@ -16,6 +21,16 @@ pub fn run(project: PathBuf, module: Option<String>, export: Option<PathBuf>) ->
 
     let scanner = Scanner::new()?;
     let report = scanner.scan(&project, &config)?;
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        if let Some(export_path) = export {
+            std::fs::write(&export_path, serde_json::to_string_pretty(&report)?)?;
+        }
+        return Ok(());
+    }
+
+    println!("{}", "🔍 Scanning project for deprecated icon usage...".cyan().bold());
 
     if !report.deprecated_deps.is_empty() {
         println!("\n{}", "Deprecated dependencies found:".yellow().bold());
@@ -90,10 +105,11 @@ pub fn run(project: PathBuf, module: Option<String>, export: Option<PathBuf>) ->
     }
 
     if let Some(export_path) = export {
-        let json = serde_json::to_string_pretty(&report)?;
-        std::fs::write(&export_path, json)?;
+        let payload = serde_json::to_string_pretty(&report)?;
+        std::fs::write(&export_path, &payload)?;
         println!("\n{} {}", "Exported to".green(), export_path.display());
     }
 
+    let _ = io::stdout().flush();
     Ok(())
 }

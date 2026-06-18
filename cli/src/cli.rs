@@ -18,6 +18,10 @@ pub enum Command {
         /// Export findings to JSON
         #[arg(long)]
         export: Option<PathBuf>,
+
+        /// Print scan report as JSON to stdout (no human-readable output)
+        #[arg(long)]
+        json: bool,
     },
 
     /// Import Material Symbols (font by default, or XML with --xml)
