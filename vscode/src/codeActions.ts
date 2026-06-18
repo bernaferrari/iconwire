@@ -1,9 +1,10 @@
 import * as vscode from "vscode";
 import { IconWireCli } from "./cli";
+import { DEPRECATED_ICON_CODE, DIAGNOSTIC_SOURCE } from "./constants";
 import {
-  DEPRECATED_ICON_CODE,
-  DIAGNOSTIC_SOURCE,
-} from "./diagnostics";
+  composeNameFromDiagnosticCode,
+  composeNameFromRangeText,
+} from "./quickFix";
 
 export class IconWireCodeActionProvider implements vscode.CodeActionProvider {
   static readonly providedCodeActionKinds = [
@@ -29,8 +30,8 @@ export class IconWireCodeActionProvider implements vscode.CodeActionProvider {
       }
 
       const composeName =
-        composeNameFromDiagnostic(diagnostic) ??
-        this.composeNameAtRange(document, diagnostic.range);
+        composeNameFromDiagnosticCode(diagnostic.code) ??
+        composeNameFromRangeText(document.getText(diagnostic.range));
       if (!composeName) {
         continue;
       }
@@ -64,46 +65,6 @@ export class IconWireCodeActionProvider implements vscode.CodeActionProvider {
     return actions;
   }
 
-  private composeNameAtRange(
-    document: vscode.TextDocument,
-    range: vscode.Range,
-  ): string | null {
-    const text = document.getText(range);
-    const iconsMatch = text.match(
-      /Icons\.(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)/,
-    );
-    if (iconsMatch) {
-      return iconsMatch[1];
-    }
-
-    const fqnMatch = text.match(
-      /androidx\.compose\.material\.icons\.(?:filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)/,
-    );
-    if (fqnMatch) {
-      return fqnMatch[1];
-    }
-
-    const aliasMatch = text.match(
-      /(?:Icon|imageVector)\s*(?:\(\s*|\=\s*)([A-Z][a-zA-Z0-9]*)\s*[,)]/,
-    );
-    if (aliasMatch) {
-      return aliasMatch[1];
-    }
-
-    return null;
-  }
-}
-
-function composeNameFromDiagnostic(diagnostic: vscode.Diagnostic): string | null {
-  if (typeof diagnostic.code !== "string") {
-    return null;
-  }
-  const prefix = `${DEPRECATED_ICON_CODE}:`;
-  if (!diagnostic.code.startsWith(prefix)) {
-    return null;
-  }
-  const name = diagnostic.code.slice(prefix.length);
-  return name.length > 0 ? name : null;
 }
 
 export async function runQuickFixMigrate(

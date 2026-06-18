@@ -83,17 +83,11 @@ fn material_icon_symbol_still_used(body: &str, symbol: &str) -> bool {
         format!(r"imageVector\s*=\s*{symbol}\b"),
         format!(r"androidx\.compose\.material\.icons\.[a-z]+\.{symbol}\b"),
     ];
-    if patterns.iter().any(|pattern| {
+    patterns.iter().any(|pattern| {
         Regex::new(pattern)
             .map(|re| re.is_match(body))
             .unwrap_or(false)
-    }) {
-        return true;
-    }
-
-    Regex::new(&format!(r"\b{}\b", regex::escape(symbol)))
-        .map(|re| re.is_match(body))
-        .unwrap_or(false)
+    })
 }
 
 fn material_icons_dot_used(body: &str) -> bool {
@@ -157,16 +151,30 @@ fun main() {
     }
 
     #[test]
-    fn keeps_import_when_symbol_still_referenced() {
+    fn keeps_import_when_symbol_still_used_in_icon_call() {
         let input = r#"package com.example.app
 
 import androidx.compose.material.icons.filled.Home
 
 fun main() {
-    val x = Home
+    Icon(Home, contentDescription = null)
 }
 "#;
         let output = fix_kotlin_imports(input, None);
         assert!(output.contains("import androidx.compose.material.icons.filled.Home"));
+    }
+
+    #[test]
+    fn removes_import_when_name_only_appears_in_string_literal() {
+        let input = r#"package com.example.app
+
+import androidx.compose.material.icons.filled.Favorite
+
+fun main() {
+    AppIcons.FavoriteIcon(contentDescription = "Favorite")
+}
+"#;
+        let output = fix_kotlin_imports(input, None);
+        assert!(!output.contains("material.icons"));
     }
 }

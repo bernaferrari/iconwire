@@ -1,8 +1,3 @@
-mod cli;
-mod commands;
-mod config;
-mod core;
-
 use anyhow::Result;
 use clap::Parser;
 
@@ -17,10 +12,10 @@ use clap::Parser;
 )]
 struct Args {
     #[command(subcommand)]
-    command: cli::Command,
+    command: iconwire::cli::Command,
 }
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    commands::run(args.command)
+    iconwire::commands::run(args.command)
 }

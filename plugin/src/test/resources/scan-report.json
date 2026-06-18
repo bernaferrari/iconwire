@@ -1,0 +1,37 @@
+{
+  "project": "/tmp/sample",
+  "deprecated_deps": [
+    {
+      "file": "app/build.gradle.kts",
+      "line": 21,
+      "coordinate": "androidx.compose.material:material-icons-extended"
+    }
+  ],
+  "usages": [
+    {
+      "compose_name": "Home",
+      "symbol_name": "home",
+      "style": "Filled",
+      "icon_style": "filled",
+      "filled": true,
+      "file": "app/src/main/kotlin/com/example/icons/MainScreen.kt",
+      "line": 14,
+      "column": 18,
+      "match_text": "Icons.Filled.Home",
+      "suggested_drawable": "ic_home_filled_24"
+    },
+    {
+      "compose_name": "Favorite",
+      "symbol_name": "favorite",
+      "style": "Filled",
+      "icon_style": "filled",
+      "filled": true,
+      "file": "app/src/main/kotlin/com/example/icons/MainScreen.kt",
+      "line": 8,
+      "column": 22,
+      "match_text": "Icons.Filled.Favorite",
+      "suggested_drawable": "ic_favorite_filled_24"
+    }
+  ],
+  "unique_icons": ["home", "favorite"]
+}

@@ -6,6 +6,10 @@ description = "Migrate deprecated Material Icons to local Material Symbols Vecto
 license = "MIT"
 repository = "https://github.com/iconwire/iconwire"
 
+[lib]
+name = "iconwire"
+path = "src/lib.rs"
+
 [[bin]]
 name = "iconwire"
 path = "src/main.rs"
@@ -21,3 +25,6 @@ toml = "1.1"
 walkdir = "2.5.0"
 anyhow = "1.0.102"
 dirs = "6.0.0"
+
+[dev-dependencies]
+tempfile = "3.25.0"

@@ -3,6 +3,7 @@ package com.iconwire.settings
 import com.iconwire.services.CliResult
 import com.iconwire.services.CliService
 import com.iconwire.util.CliOutput
+import com.iconwire.util.CliPathResolver
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.project.ProjectManager
@@ -86,12 +87,10 @@ class IconWireSettingsConfigurable : Configurable {
     private fun testCli() {
         val path = cliPathField?.text?.trim().orEmpty()
         val project = ProjectManager.getInstance().openProjects.firstOrNull()
-        val resolved = if (project != null) {
-            CliService.getInstance(project).resolveCliPath(path, project.basePath)
-        } else {
-            CliService.getInstance(ProjectManager.getInstance().defaultProject)
-                .resolveCliPath(path, null)
-        }
+        val resolved = CliPathResolver.resolve(
+            path,
+            project?.basePath,
+        )
 
         if (path.isNotBlank()) {
             val file = File(path)

@@ -3,8 +3,9 @@ import * as vscode from "vscode";
 import { IconWireCli } from "./cli";
 import { ScanReport } from "./types";
 
-export const DIAGNOSTIC_SOURCE = "iconwire";
-export const DEPRECATED_ICON_CODE = "deprecated-material-icon";
+import { DEPRECATED_ICON_CODE, DIAGNOSTIC_SOURCE } from "./constants";
+
+export { DEPRECATED_ICON_CODE, DIAGNOSTIC_SOURCE };
 
 export class IconWireDiagnostics {
   private readonly collection =

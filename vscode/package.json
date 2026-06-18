@@ -117,6 +117,7 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "vscode:prepublish": "npm run compile",
+    "test": "tsc -p ./ && node --test out/config.test.js out/quickFix.test.js",
     "package": "vsce package",
     "lint": "tsc -p ./ --noEmit"
   },

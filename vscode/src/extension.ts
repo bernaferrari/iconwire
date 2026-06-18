@@ -6,6 +6,10 @@ import { SymbolBrowserProvider } from "./symbolPanel";
 
 let diagnostics: IconWireDiagnostics | undefined;
 let symbolProvider: SymbolBrowserProvider | undefined;
+let saveScanTimer: ReturnType<typeof setTimeout> | undefined;
+let saveScanDisposable: vscode.Disposable | undefined;
+
+const SCAN_DEBOUNCE_MS = 600;
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -17,6 +21,31 @@ function getCli(): IconWireCli | undefined {
     return undefined;
   }
   return new IconWireCli(root);
+}
+
+function bindScanOnSave(context: vscode.ExtensionContext): void {
+  saveScanDisposable?.dispose();
+  const enabled = vscode.workspace
+    .getConfiguration("iconwire")
+    .get<boolean>("scanOnSave", true);
+
+  if (!enabled) {
+    return;
+  }
+
+  saveScanDisposable = vscode.workspace.onDidSaveTextDocument((doc) => {
+    if (doc.languageId !== "kotlin") {
+      return;
+    }
+    if (saveScanTimer) {
+      clearTimeout(saveScanTimer);
+    }
+    saveScanTimer = setTimeout(() => {
+      saveScanTimer = undefined;
+      void runScan(false);
+    }, SCAN_DEBOUNCE_MS);
+  });
+  context.subscriptions.push(saveScanDisposable);
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -48,10 +77,14 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.window.showInformationMessage("IconWire symbol index refreshed.");
     }),
     vscode.commands.registerCommand("iconwire.insertSymbol", async () => {
-      await vscode.commands.executeCommand("iconwire.openSymbolBrowser");
+      if (symbolProvider) {
+        await symbolProvider.insertFromContext(false);
+      }
     }),
     vscode.commands.registerCommand("iconwire.importAndInsert", async () => {
-      await vscode.commands.executeCommand("iconwire.openSymbolBrowser");
+      if (symbolProvider) {
+        await symbolProvider.insertFromContext(true);
+      }
     }),
     vscode.commands.registerCommand("iconwire.quickFixMigrate", (composeName: string) => {
       const cli = getCli();
@@ -67,19 +100,14 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       return runQuickFixPreview(cli, composeName);
     }),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("iconwire.scanOnSave")) {
+        bindScanOnSave(context);
+      }
+    }),
   );
 
-  const scanOnSave = vscode.workspace.getConfiguration("iconwire").get<boolean>("scanOnSave", true);
-  if (scanOnSave) {
-    context.subscriptions.push(
-      vscode.workspace.onDidSaveTextDocument((doc) => {
-        if (doc.languageId === "kotlin") {
-          void runScan(false);
-        }
-      }),
-    );
-  }
-
+  bindScanOnSave(context);
   void ensureCliAndScan();
 }
 
@@ -180,5 +208,9 @@ async function runMigrate(dryRun: boolean): Promise<void> {
 }
 
 export function deactivate(): void {
+  if (saveScanTimer) {
+    clearTimeout(saveScanTimer);
+  }
+  saveScanDisposable?.dispose();
   diagnostics?.dispose();
 }

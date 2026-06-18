@@ -53,6 +53,17 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     await this.bootstrap(true);
   }
 
+  async insertFromContext(importFirst: boolean): Promise<void> {
+    if (!this.lastSelection) {
+      await vscode.commands.executeCommand("workbench.view.extension.iconwire");
+      vscode.window.showInformationMessage(
+        "Select a symbol in the Material Symbols panel, then try again.",
+      );
+      return;
+    }
+    await this.insertAtCursor(importFirst);
+  }
+
   private initialBrowserState(): BrowserState {
     const settings = vscode.workspace.getConfiguration("iconwire");
     const style = settings.get<string>("defaultStyle", "outlined");

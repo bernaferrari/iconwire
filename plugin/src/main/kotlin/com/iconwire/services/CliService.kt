@@ -1,6 +1,7 @@
 package com.iconwire.services
 
 import com.iconwire.settings.IconWireSettings
+import com.iconwire.util.CliPathResolver
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.OSProcessHandler
 import com.intellij.execution.process.ProcessAdapter
@@ -26,24 +27,8 @@ class CliService(private val project: Project) {
             project.getService(CliService::class.java)
     }
 
-    fun cliPath(): String = resolveCliPath(IconWireSettings.getInstance().cliPath, project.basePath)
-
-    fun resolveCliPath(configured: String, projectBase: String?): String {
-        if (configured.isNotBlank()) {
-            val file = File(configured)
-            if (file.isFile && file.canExecute()) return configured
-        }
-        val candidates = listOfNotNull(
-            "/usr/local/bin/iconwire",
-            "${System.getProperty("user.home")}/.cargo/bin/iconwire",
-            projectBase?.let { "$it/../cli/target/release/iconwire" },
-            projectBase?.let { "$it/../cli/target/debug/iconwire" },
-        )
-        return candidates.firstOrNull { path ->
-            val f = File(path)
-            f.isFile && f.canExecute()
-        } ?: "iconwire"
-    }
+    fun cliPath(): String =
+        CliPathResolver.resolve(IconWireSettings.getInstance().cliPath, project.basePath)
 
     fun testCli(): CliResult {
         val future = runAsync("--version")

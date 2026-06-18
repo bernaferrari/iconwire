@@ -45,4 +45,4 @@ jobs:
         with:
           node-version: 22
       - run: npm ci || npm install
-      - run: npm run compile
+      - run: npm test
