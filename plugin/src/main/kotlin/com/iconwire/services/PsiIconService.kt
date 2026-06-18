@@ -58,14 +58,6 @@ class PsiIconService(private val project: Project) {
         }
     }
 
-    fun replaceElement(reference: IconPsiReference, replacement: String) {
-        val document = com.intellij.psi.PsiDocumentManager.getInstance(project)
-            .getDocument(reference.element.containingFile) ?: return
-        val range = reference.element.textRange
-        document.replaceString(range.startOffset, range.endOffset, replacement)
-        com.intellij.psi.PsiDocumentManager.getInstance(project).commitDocument(document)
-    }
-
     private fun addImportIfMissing(editor: Editor, fqName: String) {
         val importLine = "import $fqName"
         val text = editor.document.text

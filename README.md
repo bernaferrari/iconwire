@@ -63,6 +63,9 @@ Both tools share the same font-first approach: one codepoints file + three varia
 ## CLI commands
 
 ```bash
+# Pre-download symbol index + fonts (first run / CI)
+iconwire bootstrap
+
 # Scan for deprecated Icons.* usage
 iconwire scan --project .
 

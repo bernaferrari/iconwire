@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use colored::Colorize;
 use std::path::PathBuf;
 
@@ -23,6 +23,9 @@ pub fn run(icons: Vec<String>, project: PathBuf, options: ImportOptions) -> Resu
     let mut config = Config::load(&project)?;
     if options.xml_mode {
         config.output_mode = OutputMode::Xml;
+    }
+    if icons.is_empty() && config.output_mode == OutputMode::Xml {
+        bail!("Specify at least one icon name to import in XML mode");
     }
     if options.no_app_icons {
         config.generate_app_icons = false;
@@ -87,17 +90,15 @@ pub fn run(icons: Vec<String>, project: PathBuf, options: ImportOptions) -> Resu
                 options.size,
             );
             print!("  {} {} ... ", "→".cyan(), drawable_name);
-            match fetcher.write_drawable(
+            fetcher.write_drawable(
                 &drawable_dir,
                 &drawable_name,
                 &symbol_name,
                 options.style,
                 options.filled,
                 options.size,
-            ) {
-                Ok(_) => println!("{}", "✓".green()),
-                Err(e) => println!("{} {}", "✗".red(), e),
-            }
+            )?;
+            println!("{}", "✓".green());
             icon_entries.push(IconEntry {
                 compose_name,
                 symbol_name,

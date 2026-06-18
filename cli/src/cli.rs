@@ -130,6 +130,13 @@ pub enum Command {
         output: Option<PathBuf>,
     },
 
+    /// Download/cache symbol index + fonts (auto-run when missing)
+    Bootstrap {
+        /// Force re-download even if cache exists
+        #[arg(long)]
+        refresh: bool,
+    },
+
     /// Show or export resolved project configuration
     Config {
         /// Project root directory

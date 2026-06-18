@@ -42,6 +42,8 @@ pub struct Scanner {
     import_regex: Regex,
     aliased_icon_call_regex: Regex,
     aliased_reference_regex: Regex,
+    image_vector_regex: Regex,
+    icon_image_vector_regex: Regex,
     extensions: HashSet<String>,
 }
 
@@ -60,6 +62,12 @@ impl Scanner {
             aliased_icon_call_regex: Regex::new(r"Icon\s*\(\s*([A-Z][a-zA-Z0-9]*)\s*[,)]")?,
             aliased_reference_regex: Regex::new(
                 r"(?:imageVector|painter|icon)\s*=\s*([A-Z][a-zA-Z0-9]*)\b",
+            )?,
+            image_vector_regex: Regex::new(
+                r"imageVector\s*=\s*Icons\.(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)",
+            )?,
+            icon_image_vector_regex: Regex::new(
+                r"Icon\s*\(\s*imageVector\s*=\s*Icons\.(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)",
             )?,
             extensions: ["kt", "kts", "java"]
                 .into_iter()
@@ -107,9 +115,43 @@ impl Scanner {
         })
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn scan_content(&self, content: &str, config: &Config) -> Vec<IconUsage> {
+        self.scan_file(Path::new("scan.kt"), content, config)
+    }
+
     fn scan_file(&self, path: &Path, content: &str, config: &Config) -> Vec<IconUsage> {
         let mut usages = Vec::new();
         let mut seen = HashSet::new();
+
+        for (style_str, compose_name, match_text, offset) in self.icon_image_vector_matches(content)
+        {
+            self.push_usage(
+                path,
+                content,
+                config,
+                &mut usages,
+                &mut seen,
+                &style_str,
+                compose_name,
+                match_text,
+                offset,
+            );
+        }
+
+        for (style_str, compose_name, match_text, offset) in self.image_vector_matches(content) {
+            self.push_usage(
+                path,
+                content,
+                config,
+                &mut usages,
+                &mut seen,
+                &style_str,
+                compose_name,
+                match_text,
+                offset,
+            );
+        }
 
         for (style_str, compose_name, match_text, offset) in self.direct_matches(content) {
             self.push_usage(
@@ -162,7 +204,47 @@ impl Scanner {
             }
         }
 
+        usages.sort_by(|a, b| {
+            a.file
+                .cmp(&b.file)
+                .then(a.line.cmp(&b.line))
+                .then(a.compose_name.cmp(&b.compose_name))
+        });
+        usages.dedup_by(|a, b| {
+            a.file == b.file && a.line == b.line && a.compose_name == b.compose_name
+        });
         usages
+    }
+
+    fn icon_image_vector_matches(&self, content: &str) -> Vec<(String, String, String, usize)> {
+        self.icon_image_vector_regex
+            .captures_iter(content)
+            .map(|cap| {
+                let style = cap.get(1).map(|m| m.as_str()).unwrap_or("Default");
+                let name = cap.get(2).map(|m| m.as_str()).unwrap_or("");
+                let icons_ref = format!("Icons.{style}.{name}");
+                let offset = cap.get(0).map(|m| m.start()).unwrap_or(0);
+                (
+                    style.to_string(),
+                    name.to_string(),
+                    icons_ref,
+                    offset,
+                )
+            })
+            .collect()
+    }
+
+    fn image_vector_matches(&self, content: &str) -> Vec<(String, String, String, usize)> {
+        self.image_vector_regex
+            .captures_iter(content)
+            .map(|cap| {
+                let style = cap.get(1).map(|m| m.as_str()).unwrap_or("Default").to_string();
+                let name = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
+                let text = cap.get(0).map(|m| m.as_str()).unwrap_or("").to_string();
+                let offset = cap.get(0).map(|m| m.start()).unwrap_or(0);
+                (style, name, text, offset)
+            })
+            .collect()
     }
 
     fn direct_matches(&self, content: &str) -> Vec<(String, String, String, usize)> {
@@ -304,19 +386,11 @@ fn package_style_to_compose(pkg_style: &str) -> String {
 }
 
 fn find_line_col(content: &str, byte_offset: usize) -> (usize, usize) {
-    let mut line = 1;
-    let mut col = 1;
-    for (i, ch) in content.chars().enumerate() {
-        if i >= byte_offset {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            col = 1;
-        } else {
-            col += 1;
-        }
-    }
+    let safe_offset = byte_offset.min(content.len());
+    let before = &content[..safe_offset];
+    let line = before.matches('\n').count() + 1;
+    let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
+    let col = content[line_start..safe_offset].chars().count() + 1;
     (line, col)
 }
 
@@ -385,6 +459,15 @@ mod tests {
         assert_eq!(usages.len(), 1);
         assert_eq!(usages[0].compose_name, "Favorite");
         assert!(usages[0].filled);
+    }
+
+    #[test]
+    fn finds_icons_in_multiline_icon_call() {
+        let scanner = Scanner::new().unwrap();
+        let content = "Icon(\n    Icons.Outlined.Search,\n    contentDescription = null\n)";
+        let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
+        assert_eq!(usages.len(), 1);
+        assert_eq!(usages[0].compose_name, "Search");
     }
 
     #[test]

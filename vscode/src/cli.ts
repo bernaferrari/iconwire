@@ -85,14 +85,20 @@ export class IconWireCli {
       exportPath,
     ]);
     if (!result.success || !fs.existsSync(exportPath)) {
+      if (fs.existsSync(exportPath)) {
+        fs.unlinkSync(exportPath);
+      }
       return null;
     }
     try {
       const json = JSON.parse(fs.readFileSync(exportPath, "utf8")) as ScanReport;
-      fs.unlinkSync(exportPath);
       return json;
     } catch {
       return null;
+    } finally {
+      if (fs.existsSync(exportPath)) {
+        fs.unlinkSync(exportPath);
+      }
     }
   }
 
@@ -108,16 +114,21 @@ export class IconWireCli {
       exportPath,
     ]);
     if (!result.success || !fs.existsSync(exportPath)) {
+      if (fs.existsSync(exportPath)) {
+        fs.unlinkSync(exportPath);
+      }
       return null;
     }
     try {
-      const json = JSON.parse(
+      return JSON.parse(
         fs.readFileSync(exportPath, "utf8"),
       ) as ProjectConfig;
-      fs.unlinkSync(exportPath);
-      return json;
     } catch {
       return null;
+    } finally {
+      if (fs.existsSync(exportPath)) {
+        fs.unlinkSync(exportPath);
+      }
     }
   }
 
@@ -135,13 +146,15 @@ export class IconWireCli {
       return this.readCachedIndex();
     }
     try {
-      const json = JSON.parse(
+      return JSON.parse(
         fs.readFileSync(exportPath, "utf8"),
       ) as SymbolIndex;
-      fs.unlinkSync(exportPath);
-      return json;
     } catch {
       return this.readCachedIndex();
+    } finally {
+      if (fs.existsSync(exportPath)) {
+        fs.unlinkSync(exportPath);
+      }
     }
   }
 

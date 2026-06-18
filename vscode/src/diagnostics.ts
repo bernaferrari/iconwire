@@ -39,11 +39,13 @@ export class IconWireDiagnostics {
 
     for (const usage of report.usages) {
       const filePath = this.resolveFilePath(report.project, usage.file);
+      const startCol = Math.max(usage.column - 1, 0);
+      const endCol = startCol + usage.match_text.length;
       const range = new vscode.Range(
         Math.max(usage.line - 1, 0),
-        Math.max(usage.column - 1, 0),
+        startCol,
         Math.max(usage.line - 1, 0),
-        usage.column + usage.match_text.length,
+        endCol,
       );
 
       const diagnostic = new vscode.Diagnostic(
@@ -52,7 +54,7 @@ export class IconWireDiagnostics {
         vscode.DiagnosticSeverity.Warning,
       );
       diagnostic.source = DIAGNOSTIC_SOURCE;
-      diagnostic.code = DEPRECATED_ICON_CODE;
+      diagnostic.code = `${DEPRECATED_ICON_CODE}:${usage.compose_name}`;
       diagnostic.relatedInformation = [
         new vscode.DiagnosticRelatedInformation(
           new vscode.Location(

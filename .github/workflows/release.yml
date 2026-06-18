@@ -9,48 +9,91 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build-cli:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: iconwire-linux-x86_64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact: iconwire-macos-x86_64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: iconwire-macos-aarch64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: iconwire-windows-x86_64.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build CLI
+        working-directory: cli
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Stage binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [[ "${{ matrix.os }}" == windows-latest ]]; then
+            cp "cli/target/${{ matrix.target }}/release/iconwire.exe" "dist/${{ matrix.artifact }}"
+          else
+            cp "cli/target/${{ matrix.target }}/release/iconwire" "dist/${{ matrix.artifact }}"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+
+  build-plugin:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Build CLI
-        working-directory: cli
-        run: cargo build --release
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-
       - name: Build plugin
         working-directory: plugin
         run: |
           chmod +x gradlew
           ./gradlew buildPlugin --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-zip
+          path: plugin/build/distributions/IconWire-*.zip
 
+  build-vscode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-
       - name: Build VS Code extension
         working-directory: vscode
         run: |
           npm install
           npm run compile
           npx --yes @vscode/vsce package --no-dependencies -o iconwire-vscode.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscode-vsix
+          path: vscode/iconwire-vscode.vsix
 
-      - name: Package artifacts
-        run: |
-          mkdir -p dist
-          cp cli/target/release/iconwire dist/iconwire-linux-x86_64
-          cp plugin/build/distributions/IconWire-*.zip dist/
-          cp vscode/iconwire-vscode.vsix dist/
-
+  release:
+    needs: [build-cli, build-plugin, build-vscode]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: artifacts/*
           generate_release_notes: true

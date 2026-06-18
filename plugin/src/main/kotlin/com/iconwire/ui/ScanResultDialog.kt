@@ -1,6 +1,7 @@
 package com.iconwire.ui
 
 import com.google.gson.Gson
+import com.iconwire.model.DeprecatedDep
 import com.iconwire.model.IconUsage
 import com.iconwire.model.ScanReport
 import com.iconwire.util.CliOutput
@@ -15,6 +16,7 @@ import java.io.File
 import javax.swing.Action
 import javax.swing.JComponent
 import javax.swing.JPanel
+import javax.swing.JTabbedPane
 import javax.swing.ListSelectionModel
 import javax.swing.table.AbstractTableModel
 
@@ -24,7 +26,8 @@ class ScanResultDialog(
     private val rawOutput: String,
 ) : DialogWrapper(project) {
 
-    private val tableModel = ScanTableModel(summarizeUsages(report.usages))
+    private val usageTableModel = ScanTableModel(summarizeUsages(report.usages))
+    private val depTableModel = DepTableModel(report.deprecated_deps)
 
     init {
         title = "IconWire Scan Results"
@@ -42,14 +45,26 @@ class ScanResultDialog(
             append("</html>")
         }
 
-        val table = JBTable(tableModel).apply {
+        val usageTable = JBTable(usageTableModel).apply {
             setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
             setShowGrid(false)
             rowHeight = JBUI.scale(22)
         }
+
+        val depTable = JBTable(depTableModel).apply {
+            setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
+            setShowGrid(false)
+            rowHeight = JBUI.scale(22)
+        }
+
+        val tabs = JTabbedPane().apply {
+            addTab("Icon Usages (${report.usages.size})", JBScrollPane(usageTable))
+            addTab("Gradle Dependencies (${report.deprecated_deps.size})", JBScrollPane(depTable))
+        }
+
         return JPanel(BorderLayout(JBUI.scale(0), JBUI.scale(8))).apply {
             add(JBLabel(summary), BorderLayout.NORTH)
-            add(JBScrollPane(table), BorderLayout.CENTER)
+            add(tabs, BorderLayout.CENTER)
             if (report.usages.isEmpty() && rawOutput.isNotBlank()) {
                 add(JBLabel("<html><small>${CliOutput.clean(rawOutput).take(500)}</small></html>"), BorderLayout.SOUTH)
             }
@@ -97,6 +112,21 @@ private class ScanTableModel(private val rows: List<UsageSummary>) : AbstractTab
         3 -> rows[rowIndex].count
         4 -> File(rows[rowIndex].usage.file).name
         5 -> rows[rowIndex].usage.line
+        else -> ""
+    }
+}
+
+private class DepTableModel(private val rows: List<DeprecatedDep>) : AbstractTableModel() {
+    private val columns = arrayOf("Coordinate", "File", "Line")
+
+    override fun getRowCount(): Int = rows.size
+    override fun getColumnCount(): Int = columns.size
+    override fun getColumnName(column: Int): String = columns[column]
+
+    override fun getValueAt(rowIndex: Int, columnIndex: Int): Any = when (columnIndex) {
+        0 -> rows[rowIndex].coordinate
+        1 -> File(rows[rowIndex].file).name
+        2 -> rows[rowIndex].line
         else -> ""
     }
 }

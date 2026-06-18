@@ -254,7 +254,8 @@ private fun runStepThrough(project: Project, filterIcon: String? = null) {
                 return@invokeLater
             }
 
-            var approved = IconApproveDialog.show(project, file)
+            val fontMode = ProjectService.getInstance(project).projectConfig().isFontMode
+            var approved = IconApproveDialog.show(project, file, fontMode)
             if (approved == null) return@invokeLater
 
             if (filterIcon != null) {

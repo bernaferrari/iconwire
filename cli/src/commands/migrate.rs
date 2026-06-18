@@ -34,6 +34,7 @@ pub fn run(
         println!("{}", "INTERACTIVE — approve each icon replacement".cyan().bold());
     }
 
+    crate::core::assets::ensure_assets_cached(false)?;
     println!("{}", "🚀 Starting iconwire migration...".cyan().bold());
 
     let config = Config::load(&project)?;

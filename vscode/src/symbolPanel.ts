@@ -16,12 +16,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private index: SymbolEntry[] = [];
   private config: ProjectConfig = {};
-  private state: BrowserState = {
-    query: "",
-    style: "outlined",
-    filled: false,
-    size: 24,
-  };
+  private state: BrowserState = this.initialBrowserState();
   private lastSelection?: SymbolEntry;
 
   constructor(
@@ -58,6 +53,37 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     await this.bootstrap(true);
   }
 
+  private initialBrowserState(): BrowserState {
+    const settings = vscode.workspace.getConfiguration("iconwire");
+    const style = settings.get<string>("defaultStyle", "outlined");
+    const size = settings.get<number>("defaultSize", 24);
+    const filled = settings.get<boolean>("preferFilled", false);
+    return {
+      query: "",
+      style: (["outlined", "rounded", "sharp"].includes(style)
+        ? style
+        : "outlined") as BrowserState["style"],
+      filled,
+      size,
+    };
+  }
+
+  private applyEditorDefaults(config: ProjectConfig): void {
+    const settings = vscode.workspace.getConfiguration("iconwire");
+    const style =
+      settings.get<string>("defaultStyle") ??
+      (config.default_style as BrowserState["style"] | undefined) ??
+      this.state.style;
+    const size = settings.get<number>("defaultSize") ?? config.default_size ?? this.state.size;
+    const filled = settings.get<boolean>("preferFilled") ?? this.state.filled;
+
+    this.state.style = (["outlined", "rounded", "sharp"].includes(style)
+      ? style
+      : "outlined") as BrowserState["style"];
+    this.state.size = size;
+    this.state.filled = filled;
+  }
+
   private async bootstrap(refresh = false): Promise<void> {
     const cli = this.getCli();
     if (!cli) {
@@ -74,8 +100,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
 
     if (config) {
       this.config = config;
-      this.state.style = (config.default_style as BrowserState["style"]) ?? this.state.style;
-      this.state.size = config.default_size ?? this.state.size;
+      this.applyEditorDefaults(config);
     }
 
     if (index?.icons?.length) {

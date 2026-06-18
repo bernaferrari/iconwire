@@ -6,6 +6,7 @@ use crate::config::Config;
 use crate::core::scanner::{group_usages_by_icon, Scanner};
 
 pub fn run(project: PathBuf, module: Option<String>, export: Option<PathBuf>) -> Result<()> {
+    crate::core::assets::ensure_assets_cached(false)?;
     println!("{}", "🔍 Scanning project for deprecated icon usage...".cyan().bold());
 
     let mut config = Config::load(&project)?;

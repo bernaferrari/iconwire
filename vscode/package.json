@@ -116,6 +116,7 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile",
     "package": "vsce package",
     "lint": "tsc -p ./ --noEmit"
   },

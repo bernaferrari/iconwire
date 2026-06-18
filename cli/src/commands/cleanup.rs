@@ -3,17 +3,21 @@ use colored::Colorize;
 use regex::Regex;
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
+use crate::config::Config;
+
 pub fn run(project: PathBuf, apply: bool) -> Result<()> {
+    let config = Config::load(&project)?;
     println!("{}", "Scanning for unused ic_* drawables...".cyan().bold());
     println!(
         "{}",
         "Tip: font-mode projects use res/font/ — this only cleans legacy XML drawables.".dimmed()
     );
 
-    let drawable_dirs: Vec<PathBuf> = WalkDir::new(&project)
+    let scan_root = module_root(&project, config.module.as_deref());
+    let drawable_dirs: Vec<PathBuf> = WalkDir::new(&scan_root)
         .max_depth(6)
         .into_iter()
         .filter_map(|e| e.ok())
@@ -24,7 +28,7 @@ pub fn run(project: PathBuf, apply: bool) -> Result<()> {
     let ic_regex = Regex::new(r"ic_[a-z0-9_]+")?;
     let mut referenced: HashSet<String> = HashSet::new();
 
-    for entry in WalkDir::new(&project)
+    for entry in WalkDir::new(&scan_root)
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
@@ -80,4 +84,11 @@ pub fn run(project: PathBuf, apply: bool) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn module_root(project: &Path, module: Option<&str>) -> PathBuf {
+    if let Some(m) = module {
+        return project.join(m.trim_start_matches(':'));
+    }
+    project.to_path_buf()
 }

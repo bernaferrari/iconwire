@@ -5,23 +5,17 @@ import com.iconwire.model.IconUsage
 import com.iconwire.model.ScanReport
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
-import com.intellij.ui.components.JBCheckBox
-import com.intellij.ui.components.JBLabel
-import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
-import java.awt.BorderLayout
-import java.awt.GridLayout
 import java.io.File
 import javax.swing.Action
 import javax.swing.JComponent
-import javax.swing.JPanel
 
 class IconApproveDialog(
     project: Project,
     private val groups: List<IconGroup>,
 ) : DialogWrapper(project) {
 
-    private val checkboxes = groups.map { JBCheckBox(it.label, true) }
+    private val approvePanel = IconApprovePanel(groups)
 
     init {
         title = "IconWire — Approve Replacements"
@@ -29,33 +23,10 @@ class IconApproveDialog(
         init()
     }
 
-    override fun createCenterPanel(): JComponent {
-        val listPanel = JPanel(GridLayout(groups.size.coerceAtMost(20), 1, 0, 2)).apply {
-            isOpaque = false
-            groups.forEachIndexed { index, group ->
-                val cb = checkboxes[index]
-                cb.text = "${group.matchText}  →  ${group.replacement}  (${group.count} use(s))"
-                add(cb)
-            }
-        }
+    override fun createCenterPanel(): JComponent =
+        approvePanel.apply { border = JBUI.Borders.empty() }
 
-        return JPanel(BorderLayout(JBUI.scale(0), JBUI.scale(8))).apply {
-            add(
-                JBLabel(
-                    "<html>Review each icon replacement. Uncheck any you want to skip.<br>" +
-                        "<small>Filled icons will use <code>filled = true</code> in AppIcons.</small></html>",
-                ),
-                BorderLayout.NORTH,
-            )
-            add(JBScrollPane(listPanel), BorderLayout.CENTER)
-            add(JBLabel("${groups.size} unique icon reference(s)"), BorderLayout.SOUTH)
-        }
-    }
-
-    fun approvedComposeNames(): List<String> =
-        groups.filterIndexed { index, _ -> checkboxes[index].isSelected }
-            .map { it.composeName }
-            .distinct()
+    fun approvedComposeNames(): List<String> = approvePanel.approvedComposeNames(groups)
 
     override fun createActions(): Array<Action> = arrayOf(okAction, cancelAction)
 
@@ -93,8 +64,8 @@ class IconApproveDialog(
                 .sortedBy { it.matchText }
         }
 
-        fun show(project: Project, exportFile: File): List<String>? {
-            val groups = loadGroups(exportFile)
+        fun show(project: Project, exportFile: File, fontMode: Boolean = true): List<String>? {
+            val groups = loadGroups(exportFile, fontMode)
             if (groups.isEmpty()) return emptyList()
             val dialog = IconApproveDialog(project, groups)
             if (!dialog.showAndGet()) return null

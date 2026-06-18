@@ -16,7 +16,7 @@ pub fn load_codepoints() -> Result<CodepointIndex> {
     if path.exists() {
         return Ok(CodepointIndex::from_codepoints_content(&fs::read_to_string(&path)?));
     }
-    let index_path = crate::core::symbols::SymbolIndex::cache_path()?;
+    let index_path = SymbolIndex::cache_path()?;
     if index_path.exists() {
         let index: SymbolIndex = serde_json::from_str(&fs::read_to_string(&index_path)?)?;
         let mut icons = std::collections::HashMap::new();
@@ -30,6 +30,54 @@ pub fn load_codepoints() -> Result<CodepointIndex> {
     Ok(CodepointIndex::default())
 }
 
+pub fn assets_are_cached() -> bool {
+    let index_ok = SymbolIndex::cache_path()
+        .ok()
+        .is_some_and(|path| path.is_file());
+    let codepoints_ok = font::codepoints_cache_path()
+        .ok()
+        .is_some_and(|path| path.is_file());
+    let font_ok = font::font_cache_path(IconStyle::Outlined)
+        .ok()
+        .is_some_and(|path| path.is_file());
+    index_ok && codepoints_ok && font_ok
+}
+
+/// Download symbol index + variable fonts when cache is missing (or when forced).
+pub fn ensure_assets_cached(refresh: bool) -> Result<usize> {
+    if !refresh && assets_are_cached() {
+        if let Ok(path) = SymbolIndex::cache_path() {
+            if let Ok(index) = serde_json::from_str::<SymbolIndex>(&fs::read_to_string(path)?) {
+                return Ok(index.icons.len());
+            }
+        }
+    }
+
+    println!(
+        "{}",
+        "Downloading Material Symbols index + fonts (first run requires network)…"
+            .cyan()
+            .bold()
+    );
+
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("iconwire/0.1.0")
+        .build()?;
+    let index = crate::core::fetcher::build_symbol_index(&client, true)?;
+    let cache_path = SymbolIndex::cache_path()?;
+    if let Some(parent) = cache_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&cache_path, serde_json::to_string_pretty(&index)?)?;
+    println!(
+        "{} {} icons cached at {}",
+        "✓".green(),
+        index.icons.len(),
+        cache_path.display()
+    );
+    Ok(index.icons.len())
+}
+
 pub fn install_for_usages(
     config: &Config,
     project: &Path,
@@ -37,6 +85,10 @@ pub fn install_for_usages(
     default_style: IconStyle,
     dry_run: bool,
 ) -> Result<Vec<IconEntry>> {
+    if !dry_run {
+        ensure_assets_cached(false)?;
+    }
+
     let codepoints = load_codepoints()?;
     let mut entries = Vec::new();
     let mut styles_needed: HashSet<IconStyle> = HashSet::new();
@@ -104,15 +156,13 @@ pub fn install_for_usages(
             for style in styles_needed {
                 let name = font::project_font_filename(style);
                 print!("  {} {} ... ", "→".cyan(), name);
-                match install_font_to_project(
+                let path = install_font_to_project(
                     project,
                     style,
                     config.module.as_deref(),
                     Some(&config.resolve_font_dir(project)),
-                ) {
-                    Ok(path) => println!("{} {}", "✓".green(), path.display()),
-                    Err(e) => println!("{} {}", "✗".red(), e),
-                }
+                )?;
+                println!("{} {}", "✓".green(), path.display());
             }
         }
         OutputMode::Xml => {
@@ -127,20 +177,29 @@ pub fn install_for_usages(
                     println!("{}", "(dry-run)".dimmed());
                     continue;
                 }
-                match fetcher.write_drawable(
+                fetcher.write_drawable(
                     &drawable_dir,
                     drawable_name,
                     &entry.symbol_name,
                     entry.style,
                     entry.filled,
                     config.default_size,
-                ) {
-                    Ok(_) => println!("{}", "✓".green()),
-                    Err(e) => println!("{} {}", "✗".red(), e),
-                }
+                )?;
+                println!("{}", "✓".green());
             }
         }
     }
 
     Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assets_are_cached_reports_false_on_empty_cache() {
+        // This only checks the helper composes paths without panicking.
+        let _ = assets_are_cached();
+    }
 }

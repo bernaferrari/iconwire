@@ -22,12 +22,15 @@ export class IconWireCodeActionProvider implements vscode.CodeActionProvider {
     for (const diagnostic of context.diagnostics) {
       if (
         diagnostic.source !== DIAGNOSTIC_SOURCE ||
-        diagnostic.code !== DEPRECATED_ICON_CODE
+        typeof diagnostic.code !== "string" ||
+        !diagnostic.code.startsWith(DEPRECATED_ICON_CODE)
       ) {
         continue;
       }
 
-      const composeName = this.composeNameAtRange(document, diagnostic.range);
+      const composeName =
+        composeNameFromDiagnostic(diagnostic) ??
+        this.composeNameAtRange(document, diagnostic.range);
       if (!composeName) {
         continue;
       }
@@ -80,13 +83,27 @@ export class IconWireCodeActionProvider implements vscode.CodeActionProvider {
       return fqnMatch[1];
     }
 
-    const aliasMatch = text.match(/Icon\s*\(\s*([A-Z][a-zA-Z0-9]*)\s*[,)]/);
+    const aliasMatch = text.match(
+      /(?:Icon|imageVector)\s*(?:\(\s*|\=\s*)([A-Z][a-zA-Z0-9]*)\s*[,)]/,
+    );
     if (aliasMatch) {
       return aliasMatch[1];
     }
 
     return null;
   }
+}
+
+function composeNameFromDiagnostic(diagnostic: vscode.Diagnostic): string | null {
+  if (typeof diagnostic.code !== "string") {
+    return null;
+  }
+  const prefix = `${DEPRECATED_ICON_CODE}:`;
+  if (!diagnostic.code.startsWith(prefix)) {
+    return null;
+  }
+  const name = diagnostic.code.slice(prefix.length);
+  return name.length > 0 ? name : null;
 }
 
 export async function runQuickFixMigrate(

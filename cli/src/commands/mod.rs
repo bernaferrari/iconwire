@@ -1,3 +1,4 @@
+mod bootstrap;
 mod cleanup;
 mod config;
 mod import;
@@ -70,6 +71,7 @@ pub fn run(command: Command) -> Result<()> {
             default_style,
         } => migrate::run(project, dry_run, interactive, force, auto_yes, default_style),
         Command::Index { refresh, output } => index::run(refresh, output),
+        Command::Bootstrap { refresh } => bootstrap::run(refresh),
         Command::Config { project, export } => config::run(project, export),
         Command::Cleanup { project, apply } => cleanup::run(project, apply),
     }

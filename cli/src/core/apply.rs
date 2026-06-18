@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use crate::config::Config;
 use crate::core::assets::load_codepoints;
 use crate::core::git::ensure_git_clean;
+use crate::core::package_detect::detect_package;
 use crate::core::scanner::IconUsage;
 use crate::core::wiring::{FileChange, WiringEngine};
 
@@ -110,7 +111,7 @@ pub fn interactive_select(
                 break;
             }
             match trimmed.to_lowercase().as_str() {
-                "a" | "" => {
+                "a" => {
                     approved.insert(match_text.clone());
                     break;
                 }
@@ -164,12 +165,18 @@ pub fn apply_wiring(
     ensure_git_clean(project, options.force, options.dry_run)?;
 
     let codepoints = load_codepoints()?.icons;
+    let app_icons_package = if use_app_icons {
+        detect_package(project, config)
+    } else {
+        None
+    };
     let engine = WiringEngine::from_usages(
         usages,
         use_app_icons,
         font_mode,
         config.prefer_compose,
         &codepoints,
+        app_icons_package,
     );
     let files: Vec<_> = usages
         .iter()
