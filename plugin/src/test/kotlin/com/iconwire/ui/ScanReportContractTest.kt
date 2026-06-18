@@ -18,7 +18,9 @@ class ScanReportContractTest {
         val report = Gson().fromJson(json, ScanReport::class.java)
 
         assertEquals(2, report.usages.size)
-        assertEquals(1, report.deprecated_deps.size)
+        assertEquals(2, report.deprecated_deps.size)
+        assertTrue(report.deprecated_deps.any { it.coordinate.contains("material-icons-core") })
+        assertTrue(report.deprecated_deps.any { it.coordinate.contains("material-icons-extended") })
         assertEquals(listOf("home", "favorite"), report.unique_icons)
         assertTrue(report.usages.any { it.compose_name == "Home" && it.filled })
     }

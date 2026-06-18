@@ -59,15 +59,27 @@ pub fn find_deprecated_deps(project: &Path) -> Result<Vec<DeprecatedDep>> {
         }
     }
 
+    let catalog_entry_re = Regex::new(r#"^\s*([A-Za-z0-9_.-]+)\s*=\s*\{([^}]+)\}\s*$"#)?;
     for catalog_path in version_catalog_files(project) {
         let content = fs::read_to_string(&catalog_path)?;
         for (line_num, line) in content.lines().enumerate() {
-            if DEPRECATED_SUBSTRINGS.iter().any(|needle| line.contains(needle)) {
+            let Some(cap) = catalog_entry_re.captures(line) else {
+                continue;
+            };
+            let alias = cap.get(1).map(|m| m.as_str()).unwrap_or("").to_string();
+            let body = cap.get(2).map(|m| m.as_str()).unwrap_or("");
+            let Some(coordinate) = coordinate_from_catalog_body(body) else {
+                continue;
+            };
+            if DEPRECATED_SUBSTRINGS
+                .iter()
+                .any(|needle| coordinate.contains(needle))
+            {
                 deps.push(DeprecatedDep {
-                    coordinate: line.trim().to_string(),
+                    coordinate: coordinate.clone(),
                     file: catalog_path.clone(),
                     line: line_num + 1,
-                    detail: "version catalog library entry".to_string(),
+                    detail: format!("version catalog library entry: {alias} → {coordinate}"),
                 });
             }
         }
@@ -228,10 +240,17 @@ fn coordinate_from_catalog_body(body: &str) -> Option<String> {
     Some(format!("{group}:{name}"))
 }
 
+fn catalog_accessor(alias: &str) -> String {
+    alias.replace('-', ".")
+}
+
 fn catalog_ref_on_line(line: &str, alias: &CatalogAlias) -> bool {
+    let dotted = catalog_accessor(&alias.alias);
     let patterns = [
         format!(r"libs\.{}\b", regex::escape(&alias.alias)),
+        format!(r"libs\.{}\b", regex::escape(&dotted)),
         format!(r"libs\.bundles\.{}\b", regex::escape(&alias.alias)),
+        format!(r"libs\.bundles\.{}\b", regex::escape(&dotted)),
     ];
     patterns.iter().any(|pattern| {
         Regex::new(pattern)
@@ -359,18 +378,71 @@ mod tests {
     }
 
     #[test]
-    fn removes_version_catalog_alias_reference() {
+    fn removes_version_catalog_alias_reference_extended() {
         let input = r#"dependencies {
     implementation(libs.compose.material.icons.extended)
 }
 "#;
-        let aliases = HashSet::from(["compose.material.icons.extended".to_string()]);
+        let aliases = HashSet::from(["compose-material-icons-extended".to_string()]);
         let output = strip_deprecated_from_gradle(
             input,
             "androidx.compose.material:material-icons-extended",
             &aliases,
         );
         assert!(!output.contains("compose.material.icons.extended"));
+    }
+
+    #[test]
+    fn removes_version_catalog_alias_reference_core() {
+        let input = r#"dependencies {
+    implementation(libs.compose.material.icons.core)
+}
+"#;
+        let aliases = HashSet::from(["compose-material-icons-core".to_string()]);
+        let output = strip_deprecated_from_gradle(
+            input,
+            "androidx.compose.material:material-icons-core",
+            &aliases,
+        );
+        assert!(!output.contains("compose.material.icons.core"));
+    }
+
+    #[test]
+    fn detects_catalog_alias_reference_with_dotted_accessor() {
+        let aliases = vec![CatalogAlias {
+            alias: "compose-material-icons-core".to_string(),
+            coordinate: "androidx.compose.material:material-icons-core".to_string(),
+        }];
+        let line = "    implementation(libs.compose.material.icons.core)";
+        assert!(catalog_ref_on_line(line, &aliases[0]));
+    }
+
+    #[test]
+    fn removes_both_core_and_extended_dependencies() {
+        let input = r#"dependencies {
+    implementation(libs.compose.material.icons.core)
+    implementation("androidx.compose.material:material-icons-extended")
+}
+"#;
+        let aliases = HashSet::from([
+            "compose-material-icons-core".to_string(),
+            "compose-material-icons-extended".to_string(),
+        ]);
+
+        let after_core = strip_deprecated_from_gradle(
+            &input,
+            "androidx.compose.material:material-icons-core",
+            &aliases,
+        );
+        let output = strip_deprecated_from_gradle(
+            &after_core,
+            "androidx.compose.material:material-icons-extended",
+            &aliases,
+        );
+
+        assert!(!output.contains("compose.material.icons.core"));
+        assert!(!output.contains("material-icons-extended"));
+        assert!(output.contains("dependencies"));
     }
 
     #[test]

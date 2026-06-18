@@ -26,6 +26,32 @@ fn scan_fixture_finds_deprecated_icons_and_deps() {
         !report.deprecated_deps.is_empty(),
         "expected deprecated Gradle deps"
     );
+
+    let coords: Vec<String> = report
+        .deprecated_deps
+        .iter()
+        .map(|d| d.coordinate.clone())
+        .collect();
+    assert!(
+        coords.iter().any(|c| c.contains("material-icons-core")),
+        "expected material-icons-core dep, got: {coords:?}"
+    );
+    assert!(
+        coords.iter().any(|c| c.contains("material-icons-extended")),
+        "expected material-icons-extended dep, got: {coords:?}"
+    );
+
+    let build_gradle = project.join("app/build.gradle.kts");
+    let build_content = std::fs::read_to_string(&build_gradle).unwrap();
+    let core_line = report.deprecated_deps.iter().any(|d| {
+        d.file == build_gradle
+            && d.coordinate.contains("material-icons-core")
+            && build_content
+                .lines()
+                .nth(d.line.saturating_sub(1))
+                .is_some_and(|l| l.contains("libs.compose.material.icons.core"))
+    });
+    assert!(core_line, "expected catalog alias reference to icons-core in build.gradle.kts");
 }
 
 #[test]
