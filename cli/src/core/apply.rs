@@ -4,9 +4,9 @@ use std::collections::HashSet;
 use std::io::{self, Write};
 
 use crate::config::Config;
-use crate::core::app_icons::asset_compose_name;
 use crate::core::assets::load_codepoints;
 use crate::core::git::ensure_git_clean;
+use crate::core::icon_files::asset_compose_name;
 use crate::core::package_detect::detect_package;
 use crate::core::scanner::IconUsage;
 use crate::core::symbols::OutputMode;
@@ -50,7 +50,7 @@ pub fn select_usages(
     if options.interactive {
         let approved = interactive_select(
             &usages,
-            config.generate_app_icons,
+            config.generate_icon_files,
             config.output_mode,
             config.prefer_compose,
         )?;
@@ -69,7 +69,7 @@ pub fn select_usages(
 /// Interactive per-icon selection. Returns match_text keys to apply.
 pub fn interactive_select(
     usages: &[IconUsage],
-    use_app_icons: bool,
+    use_icon_files: bool,
     output_mode: OutputMode,
     prefer_compose: bool,
 ) -> Result<HashSet<String>> {
@@ -100,34 +100,25 @@ pub fn interactive_select(
         }
 
         let first = group[0];
-        let replacement = if use_app_icons {
+        let replacement = if use_icon_files {
+            let property = asset_compose_name(
+                &first.compose_name,
+                first.icon_style,
+                first.filled,
+                first.auto_mirrored,
+                output_mode,
+            );
             if output_mode == OutputMode::Font {
+                let mut args = Vec::new();
                 if first.filled {
-                    let mirrored = if first.auto_mirrored {
-                        ", autoMirrored = true"
-                    } else {
-                        ""
-                    };
-                    format!(
-                        "AppIcons.{}Icon(filled = true{mirrored})",
-                        first.compose_name
-                    )
-                } else if first.auto_mirrored {
-                    format!("AppIcons.{}Icon(autoMirrored = true)", first.compose_name)
-                } else {
-                    format!("AppIcons.{}Icon", first.compose_name)
+                    args.push("filled = true");
                 }
+                if first.auto_mirrored {
+                    args.push("autoMirrored = true");
+                }
+                format!("{property}Icon({})", args.join(", "))
             } else {
-                format!(
-                    "AppIcons.{}",
-                    asset_compose_name(
-                        &first.compose_name,
-                        first.icon_style,
-                        first.filled,
-                        first.auto_mirrored,
-                        output_mode,
-                    )
-                )
+                property
             }
         } else if output_mode == OutputMode::Font && prefer_compose {
             "MaterialSymbol(...)".to_string()
@@ -209,26 +200,26 @@ pub fn plan_wiring(
     project: &std::path::Path,
     config: &Config,
     usages: &[IconUsage],
-    use_app_icons: bool,
+    use_icon_files: bool,
     output_mode: OutputMode,
     filter: Option<&HashSet<String>>,
 ) -> Result<Vec<FileChange>> {
-    if matches!(output_mode, OutputMode::Vector | OutputMode::Library) && !use_app_icons {
-        bail!("Vector and library modes require generate_app_icons = true so migrated calls have an ImageVector owner");
+    if matches!(output_mode, OutputMode::Vector | OutputMode::Library) && !use_icon_files {
+        bail!("Vector and library modes require generate_icon_files = true so migrated calls have an ImageVector to reference");
     }
     let codepoints = load_codepoints()?.icons;
-    let app_icons_package = if use_app_icons {
+    let icons_package = if use_icon_files {
         detect_package(project, config)
     } else {
         None
     };
     let engine = WiringEngine::from_usages(
         usages,
-        use_app_icons,
+        use_icon_files,
         output_mode,
         config.prefer_compose,
         &codepoints,
-        app_icons_package,
+        icons_package,
     );
     let files: Vec<_> = usages
         .iter()
@@ -261,14 +252,14 @@ pub fn apply_wiring(
     project: &std::path::Path,
     config: &Config,
     usages: &[IconUsage],
-    use_app_icons: bool,
+    use_icon_files: bool,
     output_mode: OutputMode,
     options: ApplyOptions,
     filter: Option<&HashSet<String>>,
 ) -> Result<Vec<FileChange>> {
     let active_filter = if options.interactive {
         let approved =
-            interactive_select(usages, use_app_icons, output_mode, config.prefer_compose)?;
+            interactive_select(usages, use_icon_files, output_mode, config.prefer_compose)?;
         if approved.is_empty() {
             println!("{}", "No icons approved — nothing to do.".yellow());
             return Ok(vec![]);
@@ -282,7 +273,7 @@ pub fn apply_wiring(
         project,
         config,
         usages,
-        use_app_icons,
+        use_icon_files,
         output_mode,
         active_filter.as_ref(),
     )?;

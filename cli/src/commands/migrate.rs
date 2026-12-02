@@ -4,14 +4,13 @@ use std::path::PathBuf;
 
 use crate::cli::{Backend, ComposeIconSource};
 use crate::config::Config;
-use crate::core::app_icons::{generate_app_icons, merge_icon_entries};
 use crate::core::apply::{
     finish_wiring, plan_wiring, preflight_apply, select_usages, ApplyOptions,
 };
-use crate::core::assets::{hydrate_library_fallbacks, hydrate_vector_sources, install_for_usages};
+use crate::core::assets::install_for_usages;
 use crate::core::fetcher::Fetcher;
 use crate::core::gradle;
-use crate::core::package_detect::detect_package;
+use crate::core::icon_files::update_project_icons;
 use crate::core::scanner::Scanner;
 use crate::core::symbols::{IconStyle, OutputMode};
 
@@ -81,9 +80,9 @@ pub fn run(
         report.unique_icons.len()
     );
 
-    if config.generate_app_icons {
-        crate::core::app_icons::check_generation_target(
-            &config.resolve_app_icons_path(&project),
+    if config.generate_icon_files {
+        crate::core::icon_files::check_generation_target(
+            &config.resolve_icons_dir(&project),
             config.output_mode,
         )?;
     }
@@ -108,7 +107,7 @@ pub fn run(
         &project,
         &config,
         &report.usages,
-        config.generate_app_icons,
+        config.generate_icon_files,
         config.output_mode,
         None,
     )?;
@@ -130,25 +129,16 @@ pub fn run(
     println!("\n{}: {step1}...", "Step 1".bold());
     let icon_entries = install_for_usages(&config, &project, &report.usages, dry_run)?;
 
-    let mut merged = merge_icon_entries(&config.resolve_app_icons_path(&project), &icon_entries);
-    if config.generate_app_icons && !icon_entries.is_empty() {
-        println!("\n{}", "Step 2: Generating AppIcons.kt...".bold());
-        let app_icons_path = config.resolve_app_icons_path(&project);
-        let package = detect_package(&project, &config);
-        if config.output_mode == OutputMode::Vector && !dry_run {
-            hydrate_vector_sources(&mut merged, config.default_size)?;
-        } else if config.output_mode == OutputMode::Library && !dry_run {
-            hydrate_library_fallbacks(&mut merged, config.default_size)?;
-        }
-        generate_app_icons(
-            &app_icons_path,
-            package.as_deref(),
-            &merged,
-            config.output_mode,
-            dry_run,
-        )?;
-        println!("  {} {}", "✓".green(), app_icons_path.display());
+    if config.generate_icon_files && !icon_entries.is_empty() {
+        println!("\n{}", "Step 2: Generating icon files...".bold());
     }
+    let merged = update_project_icons(
+        &project,
+        &config,
+        &icon_entries,
+        config.default_size,
+        dry_run,
+    )?;
 
     let compose_gradle_files = gradle::sync_compose_icons_dependencies(
         &project,

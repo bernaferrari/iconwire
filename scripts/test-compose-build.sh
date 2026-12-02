@@ -80,8 +80,7 @@ fi
 for mode in "$@"; do
     cat > iconwire.toml <<CONFIG
 module = ":app"
-package = "example"
-app_icons_path = "src/main/kotlin/example/AppIcons.kt"
+icons_dir = "src/main/kotlin/example/icons"
 output_mode = "$mode"
 CONFIG
     git add .

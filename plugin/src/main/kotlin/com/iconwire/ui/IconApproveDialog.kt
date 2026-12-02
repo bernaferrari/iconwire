@@ -53,9 +53,9 @@ class IconApproveDialog(
                             "filled = true".takeIf { first.filled },
                             "autoMirrored = true".takeIf { first.auto_mirrored },
                         )
-                        "AppIcons.${first.compose_name}Icon(${args.joinToString()})"
+                        "${first.compose_name}Icon(${args.joinToString()})"
                     } else {
-                        ProjectConfig.appIconReference(first.compose_name, first.icon_style, first.filled, first.auto_mirrored)
+                        ProjectConfig.iconReference(first.compose_name, first.icon_style, first.filled, first.auto_mirrored)
                     }
                     IconGroup(
                         composeName = first.compose_name,

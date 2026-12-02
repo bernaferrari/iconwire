@@ -17,11 +17,12 @@ pub struct Config {
     pub module: Option<String>,
     pub package: Option<String>,
     pub drawable_dir: Option<String>,
-    pub app_icons_path: Option<String>,
+    pub icons_dir: Option<String>,
     pub default_style: IconStyle,
     pub default_size: u32,
     pub naming_template: String,
-    pub generate_app_icons: bool,
+    #[serde(alias = "generate_app_icons")]
+    pub generate_icon_files: bool,
     pub prefer_compose: bool,
     pub output_mode: OutputMode,
     pub compose_icons_version: String,
@@ -37,11 +38,11 @@ impl Default for Config {
             module: None,
             package: None,
             drawable_dir: None,
-            app_icons_path: Some("src/main/kotlin/ui/icons/AppIcons.kt".into()),
+            icons_dir: Some("src/main/kotlin/ui/icons".into()),
             default_style: IconStyle::Outlined,
             default_size: 24,
             naming_template: "ic_{name}_{style}_{size}".into(),
-            generate_app_icons: true,
+            generate_icon_files: true,
             prefer_compose: true,
             output_mode: OutputMode::Vector,
             compose_icons_version: "2.2.1".into(),
@@ -100,14 +101,15 @@ impl Config {
         crate::core::font::resolve_font_dir(project, None)
     }
 
-    pub fn resolve_app_icons_path(&self, project: &Path) -> PathBuf {
-        if let Some(path) = &self.app_icons_path {
-            return self.resolve_configured_path(project, path);
+    /// Directory holding one generated Kotlin file per Compose icon.
+    pub fn resolve_icons_dir(&self, project: &Path) -> PathBuf {
+        if let Some(dir) = &self.icons_dir {
+            return self.resolve_configured_path(project, dir);
         }
         if let Some(module) = &self.module {
             return project
                 .join(module_path(module))
-                .join("src/main/kotlin/ui/icons/AppIcons.kt");
+                .join("src/main/kotlin/ui/icons");
         }
         for entry in walkdir::WalkDir::new(project)
             .max_depth(5)
@@ -116,10 +118,10 @@ impl Config {
         {
             let p = entry.path();
             if p.ends_with("src/main/kotlin") && p.is_dir() {
-                return p.join("ui/icons/AppIcons.kt");
+                return p.join("ui/icons");
             }
         }
-        project.join("app/src/main/kotlin/ui/icons/AppIcons.kt")
+        project.join("app/src/main/kotlin/ui/icons")
     }
 
     pub fn resolve_symbol_name(&self, compose_name: &str) -> String {
@@ -141,10 +143,10 @@ impl Config {
     }
 
     #[cfg(test)]
-    pub fn for_test(module: Option<&str>, app_icons_path: Option<&str>) -> Self {
+    pub fn for_test(module: Option<&str>, icons_dir: Option<&str>) -> Self {
         Config {
             module: module.map(String::from),
-            app_icons_path: app_icons_path.map(String::from),
+            icons_dir: icons_dir.map(String::from),
             ..Config::default()
         }
     }
@@ -201,13 +203,16 @@ mod tests {
     }
 
     #[test]
-    fn app_icons_path_is_module_relative() {
-        let config = Config::for_test(Some(":app"), Some("src/main/kotlin/ui/icons/AppIcons.kt"));
-        let path = config.resolve_app_icons_path(Path::new("/project"));
-        assert_eq!(
-            path,
-            Path::new("/project/app/src/main/kotlin/ui/icons/AppIcons.kt")
-        );
+    fn icons_dir_is_module_relative() {
+        let config = Config::for_test(Some(":app"), Some("src/main/kotlin/ui/icons"));
+        let path = config.resolve_icons_dir(Path::new("/project"));
+        assert_eq!(path, Path::new("/project/app/src/main/kotlin/ui/icons"));
+    }
+
+    #[test]
+    fn legacy_generate_key_is_still_read() {
+        let config: Config = toml::from_str("generate_app_icons = false").unwrap();
+        assert!(!config.generate_icon_files);
     }
 
     #[test]

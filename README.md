@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="IconWire: Material Symbols, wired into your code. A migrate preview turns Icon(Icons.Outlined.Settings) into Icon(AppIcons.OutlinedSettings) in Jetpack Compose and Icon(Icons.home) into SymbolIcon(home) in Flutter, with no new dependencies." width="100%">
+  <img src="docs/images/banner.png" alt="IconWire: Material Symbols, wired into your code. A migrate preview turns Icon(Icons.Outlined.Settings) into Icon(OutlinedSettings) in Jetpack Compose and Icon(Icons.home) into SymbolIcon(home) in Flutter, with no new dependencies." width="100%">
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 
 Browse 4,300+ Material Symbols, drop them into Flutter or Compose as code you own, and migrate every legacy `Icons.*` reference. Every project-wide change is previewed before anything is written, and applied only on a clean Git tree.
 
-![How it works: 1. Find: typo-tolerant search with real names, shown searching "arrow". 2. Preview: iconwire migrate --dry-run lists each replacement, such as Icons.Filled.Favorite to AppIcons.Favorite. 3. Apply: AppIcons.kt is generated, references are rewritten, and deprecated icon dependencies are removed from build.gradle.kts.](docs/images/how-it-works.png)
+![How it works: 1. Find: typo-tolerant search with real names, shown searching "arrow". 2. Preview: iconwire migrate --dry-run lists each replacement, such as Icons.Outlined.Settings to OutlinedSettings. 3. Apply: one Kotlin file per icon is generated in ui/icons, references are rewritten, and deprecated icon dependencies are removed from build.gradle.kts.](docs/images/how-it-works.png)
 
 | Project | Use IconWire in | Generate |
 | --- | --- | --- |

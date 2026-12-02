@@ -373,7 +373,7 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
 
     private fun refreshProjectAssets() {
         LocalFileSystem.getInstance().refreshAndFindFileByPath(projectService.findFontDir().absolutePath)
-        LocalFileSystem.getInstance().refreshAndFindFileByPath(projectService.findAppIconsFile().absolutePath)
+        LocalFileSystem.getInstance().refreshAndFindFileByPath(projectService.findIconsDir().absolutePath)
     }
 
     private fun importAndWire() {

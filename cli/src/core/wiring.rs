@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::core::app_icons::asset_compose_name;
+use crate::core::icon_files::{asset_compose_name, call_name};
 use crate::core::scanner::{mask_kotlin_non_code, IconUsage};
 use crate::core::symbols::OutputMode;
 
@@ -12,9 +12,19 @@ pub struct WiringEngine {
     prefer_compose: bool,
     codepoints: HashMap<String, String>,
     usages: Vec<IconUsage>,
-    use_app_icons: bool,
+    use_icon_files: bool,
     output_mode: OutputMode,
-    app_icons_package: Option<String>,
+    icons_package: Option<String>,
+}
+
+/// Replace `range` with `before + ident + after`, where `ident` is a generated
+/// icon that may need an import or a qualified name.
+struct Edit {
+    line: usize,
+    range: std::ops::Range<usize>,
+    before: String,
+    ident: String,
+    after: String,
 }
 
 #[derive(Debug, Clone)]
@@ -35,19 +45,19 @@ pub struct FileChange {
 impl WiringEngine {
     pub fn from_usages(
         usages: &[IconUsage],
-        use_app_icons: bool,
+        use_icon_files: bool,
         output_mode: OutputMode,
         prefer_compose: bool,
         codepoints: &HashMap<String, String>,
-        app_icons_package: Option<String>,
+        icons_package: Option<String>,
     ) -> Self {
         Self {
             prefer_compose,
             codepoints: codepoints.clone(),
             usages: usages.to_vec(),
-            use_app_icons,
+            use_icon_files,
             output_mode,
-            app_icons_package,
+            icons_package,
         }
     }
 
@@ -75,8 +85,7 @@ impl WiringEngine {
             })
             .collect();
         selected.sort_by_key(|u| std::cmp::Reverse((u.line, u.column)));
-        let mut updated = content.to_owned();
-        let mut occurrences = Vec::new();
+        let mut edits: Vec<Edit> = Vec::new();
         let line_starts: Vec<_> = std::iter::once(0)
             .chain(content.match_indices('\n').map(|(i, _)| i + 1))
             .collect();
@@ -126,27 +135,31 @@ impl WiringEngine {
                 usage.auto_mirrored,
                 self.output_mode,
             );
-            let mut replacement = if self.use_app_icons {
-                format!("AppIcons.{property}")
+            let mut before = String::new();
+            let mut ident = String::new();
+            let mut after = String::new();
+            if self.use_icon_files {
+                ident = property.clone();
             } else {
-                format!("painterResource(R.drawable.{})", usage.suggested_drawable)
-            };
+                before = format!("painterResource(R.drawable.{})", usage.suggested_drawable);
+            }
             if self.output_mode == OutputMode::Xml {
                 if let Some(argument) = vector_argument
                     .find(&masked[..start])
                     .filter(|argument| is_icon_argument(&masked[..argument.start()]))
                 {
                     start = argument.start();
-                    replacement = format!("painter = {replacement}");
+                    before.insert_str(0, "painter = ");
                 }
             } else if self.output_mode == OutputMode::Font
-                && (self.use_app_icons || self.prefer_compose)
+                && (self.use_icon_files || self.prefer_compose)
             {
                 let wrapper = icon_call.find(&masked[..start]).with_context(|| format!("Font mode needs an Icon call at {}:{}. Use vector mode for ImageVector values.", usage.file.display(), usage.line))?;
                 start = wrapper.start();
                 let mut args = Vec::new();
-                let function = if self.use_app_icons {
-                    format!("AppIcons.{property}Icon")
+                if self.use_icon_files {
+                    ident = call_name(&property, self.output_mode);
+                    before.clear();
                 } else {
                     let glyph = self
                         .codepoints
@@ -155,8 +168,8 @@ impl WiringEngine {
                         .transpose()?
                         .unwrap_or_default();
                     args.push(format!("\"{glyph}\""));
-                    "MaterialSymbol".to_owned()
-                };
+                    before = "MaterialSymbol".to_owned();
+                }
                 if usage.filled {
                     args.push("filled = true".into());
                 }
@@ -165,14 +178,15 @@ impl WiringEngine {
                 }
                 let remainder = &content[end..];
                 let tail = remainder.trim_start();
+                after = format!("({}", args.join(", "));
                 if let Some(rest) = tail.strip_prefix(',') {
+                    let rest = rest.trim_start_matches([' ', '\t']);
                     end += remainder.len() - rest.len();
-                    replacement = format!("{function}({}", args.join(", "));
                     if !args.is_empty() {
-                        replacement.push_str(", ");
+                        after.push_str(", ");
                     }
                     if !rest.trim_start().starts_with(')') && !named_argument.is_match(rest) {
-                        replacement.push_str("contentDescription = ");
+                        after.push_str("contentDescription = ");
                     }
                 } else {
                     anyhow::ensure!(
@@ -181,7 +195,6 @@ impl WiringEngine {
                         usage.file.display(),
                         usage.line
                     );
-                    replacement = format!("{function}({}", args.join(", "));
                 }
             }
             anyhow::ensure!(
@@ -190,19 +203,65 @@ impl WiringEngine {
                 usage.file.display(),
                 usage.line
             );
-            occurrences.push(OccurrenceChange {
+            edits.push(Edit {
                 line: usage.line,
-                old_text: content[start..end].into(),
-                new_text: replacement.clone(),
+                range: start..end,
+                before,
+                ident,
+                after,
             });
-            updated.replace_range(start..end, &replacement);
             last_start = start;
         }
-        if self.use_app_icons && !occurrences.is_empty() {
-            updated = crate::core::imports::fix_kotlin_imports(
-                &updated,
-                self.app_icons_package.as_deref(),
-            );
+
+        let package = self.icons_package.as_deref().filter(|pkg| !pkg.is_empty());
+        let file_package = Regex::new(r"(?m)^\s*package\s+([\w.`]+)")?
+            .captures(&masked)
+            .map(|found| found[1].replace('`', ""));
+        let same_package = package.is_some() && file_package.as_deref() == package;
+        let spans: Vec<_> = edits.iter().map(|edit| edit.range.clone()).collect();
+        let mut imports = Vec::new();
+        let mut qualified = HashSet::new();
+        let idents: std::collections::BTreeSet<_> = edits
+            .iter()
+            .map(|edit| &edit.ident)
+            .filter(|ident| !ident.is_empty())
+            .collect();
+        for ident in idents {
+            let Some(package) = package else { continue };
+            if is_taken(
+                &masked,
+                ident,
+                package,
+                &spans,
+                self.output_mode != OutputMode::Font,
+            ) {
+                qualified.insert(ident.clone());
+            } else if !same_package {
+                imports.push(format!("import {package}.{ident}"));
+            }
+        }
+
+        let mut updated = content.to_owned();
+        let mut probe = content.to_owned();
+        let mut occurrences = Vec::new();
+        for edit in edits {
+            let name = match package {
+                Some(package) if qualified.contains(&edit.ident) => {
+                    format!("{package}.{}", edit.ident)
+                }
+                _ => edit.ident,
+            };
+            let replacement = format!("{}{name}{}", edit.before, edit.after);
+            occurrences.push(OccurrenceChange {
+                line: edit.line,
+                old_text: content[edit.range.clone()].into(),
+                new_text: replacement.clone(),
+            });
+            updated.replace_range(edit.range.clone(), &replacement);
+            probe.replace_range(edit.range, "");
+        }
+        if self.use_icon_files && !occurrences.is_empty() {
+            updated = crate::core::imports::fix_kotlin_imports(&updated, &probe, &imports);
         }
         occurrences.reverse();
         Ok((updated, occurrences))
@@ -279,6 +338,41 @@ impl WiringEngine {
     }
 }
 
+/// Whether `ident` already names something else in this file, outside the spans
+/// being replaced, so importing the generated icon would shadow or clash with it.
+fn is_taken(
+    masked: &str,
+    ident: &str,
+    package: &str,
+    spans: &[std::ops::Range<usize>],
+    calls_allowed: bool,
+) -> bool {
+    let Ok(token) = Regex::new(&format!(r"\b{}\b", regex::escape(ident))) else {
+        return true;
+    };
+    let own_import = format!("{package}.{ident}");
+    let taken = token.find_iter(masked).any(|found| {
+        if spans.iter().any(|span| span.contains(&found.start())) {
+            return false;
+        }
+        let line_start = masked[..found.start()].rfind('\n').map_or(0, |i| i + 1);
+        let line = masked[line_start..]
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim();
+        if let Some(import) = line.strip_prefix("import ") {
+            let import = import.trim();
+            return import != own_import && !import.starts_with("androidx.compose.material.icons.");
+        }
+        if masked[..found.start()].trim_end().ends_with('.') {
+            return false;
+        }
+        !(calls_allowed && masked[found.end()..].trim_start().starts_with('('))
+    });
+    taken
+}
+
 /// Check whether the next token starts an argument directly inside an Icon call.
 pub(crate) fn is_icon_argument(prefix: &str) -> bool {
     let prefix = prefix.trim_end();
@@ -337,10 +431,9 @@ mod tests {
 Icon(imageVector = Icons.Filled.Home, contentDescription = "Home")"#;
         let engine = engine_for_mode(input, OutputMode::Vector);
         let (output, _) = engine.preview_content(input, None);
-        assert!(
-            output.contains(r#"Icon(imageVector = AppIcons.Home, contentDescription = "Home")"#)
-        );
-        assert!(!output.contains("AppIcons.Home("));
+        assert!(output.contains(r#"Icon(imageVector = Home, contentDescription = "Home")"#));
+        assert!(!output.contains("Home("));
+        assert!(output.contains("import com.example.ui.icons.Home\n"));
     }
 
     #[test]
@@ -349,8 +442,8 @@ Icon(imageVector = Icons.Filled.Home, contentDescription = "Home")"#;
 Icon(imageVector = Icons.Outlined.Search, contentDescription = null)"#;
         let engine = engine_for_mode(input, OutputMode::Xml);
         let (output, _) = engine.preview_content(input, None);
-        assert!(output.contains("Icon(painter = AppIcons.OutlinedSearch"));
-        assert!(!output.contains("imageVector = AppIcons.OutlinedSearch"));
+        assert!(output.contains("Icon(painter = OutlinedSearch"));
+        assert!(!output.contains("imageVector = OutlinedSearch"));
     }
 
     #[test]
@@ -362,8 +455,8 @@ Icon(Icons.Outlined.Menu, contentDescription = null)
 "#;
         let engine = engine_for_mode(input, OutputMode::Vector);
         let (output, _) = engine.preview_content(input, None);
-        assert!(output.contains("Icon(AppIcons.Menu, contentDescription = null)"));
-        assert!(output.contains("Icon(AppIcons.OutlinedMenu, contentDescription = null)"));
+        assert!(output.contains("Icon(Menu, contentDescription = null)"));
+        assert!(output.contains("Icon(OutlinedMenu, contentDescription = null)"));
     }
 
     #[test]
@@ -374,17 +467,17 @@ Icon(Favorite, contentDescription = "Favorite")
 "#;
         let engine = engine_for_mode(input, OutputMode::Vector);
         let (output, _) = engine.preview_content(input, None);
-        assert!(output.contains("Icon(AppIcons.Favorite, contentDescription = \"Favorite\")"));
-        assert!(!output.contains("AppIcons.Favorite contentDescription"));
+        assert!(output.contains("Icon(Favorite, contentDescription = \"Favorite\")"));
+        assert!(!output.contains("Favorite contentDescription"));
     }
 
     #[test]
-    fn rewrites_icon_wrapper_to_app_icons_composable() {
+    fn rewrites_icon_wrapper_to_generated_composable() {
         let input = r#"import androidx.compose.material.icons.Icons
 Icon(Icons.Filled.Home, contentDescription = "Home")"#;
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
-        assert!(output.contains("AppIcons.HomeIcon"));
+        assert!(output.contains("HomeIcon("));
         assert!(!output.contains("Icons.Filled.Home"));
         assert!(output.contains("contentDescription"));
     }
@@ -394,7 +487,7 @@ Icon(Icons.Filled.Home, contentDescription = "Home")"#;
         let input = "import androidx.compose.material.icons.Icons\nIcon(\n    Icons.Outlined.Search,\n    contentDescription = null\n)";
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
-        assert!(output.contains("AppIcons.SearchIcon"));
+        assert!(output.contains("SearchIcon("));
         assert!(!output.contains("Icons.Outlined.Search"));
         assert!(!output.contains("imageVector"));
     }
@@ -407,7 +500,7 @@ Icon(Icons.Filled.Home, contentDescription = "Home")"#;
         "#;
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
-        assert!(output.contains("AppIcons.FavoriteIcon"));
+        assert!(output.contains("FavoriteIcon("));
     }
 
     #[test]
@@ -420,7 +513,7 @@ Icon(Icons.Filled.Home, contentDescription = "Home")"#;
     }
 
     #[test]
-    fn adds_app_icons_import_and_removes_stale_imports() {
+    fn adds_icon_import_and_removes_stale_imports() {
         let input = r#"package com.example.icons
 
 import androidx.compose.material.icons.Icons
@@ -430,7 +523,7 @@ Icon(Icons.Filled.Favorite, contentDescription = "fav")
 "#;
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
-        assert!(output.contains("import com.example.ui.icons.AppIcons"));
+        assert!(output.contains("import com.example.ui.icons.FavoriteIcon"));
         assert!(!output.contains("material.icons"));
     }
 
@@ -440,7 +533,7 @@ Icon(Icons.Filled.Favorite, contentDescription = "fav")
 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")"#;
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
-        assert!(output.contains("AppIcons.ArrowBackIcon"));
+        assert!(output.contains("ArrowBackIcon("));
         assert!(output.contains("filled = true"));
         assert!(output.contains("autoMirrored = true"));
         assert!(output.contains(r#"contentDescription = "Back""#));
@@ -458,6 +551,34 @@ Icon(Icons.Filled.Home, contentDescription = null)
         let (output, _) = engine.preview_content(input, None);
         assert!(output.contains("// Icons.Filled.Home"));
         assert!(output.contains(r#""Icons.Filled.Home""#));
-        assert_eq!(output.matches("AppIcons.HomeIcon").count(), 1);
+        assert_eq!(output.matches("HomeIcon(").count(), 1);
+    }
+
+    #[test]
+    fn qualifies_icons_whose_name_is_already_taken_in_the_file() {
+        let input = r#"package com.example
+
+import androidx.compose.material.icons.Icons
+import com.example.nav.Home
+
+fun go() = navigate(Home)
+val icon = Icons.Filled.Home
+val settings = Icons.Filled.Settings
+"#;
+        let engine = engine_for_mode(input, OutputMode::Vector);
+        let (output, _) = engine.preview_content(input, None);
+        assert!(output.contains("val icon = com.example.ui.icons.Home\n"));
+        assert!(output.contains("val settings = Settings\n"));
+        assert!(output.contains("import com.example.ui.icons.Settings\n"));
+        assert!(!output.contains("import com.example.ui.icons.Home"));
+        assert!(output.contains("navigate(Home)"));
+    }
+
+    #[test]
+    fn same_package_files_need_no_import() {
+        let input = "package com.example.ui.icons\nimport androidx.compose.material.icons.Icons\nval icon = Icons.Filled.Home\n";
+        let engine = engine_for_mode(input, OutputMode::Vector);
+        let (output, _) = engine.preview_content(input, None);
+        assert_eq!(output, "package com.example.ui.icons\nval icon = Home\n");
     }
 }

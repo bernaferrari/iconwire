@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use regex::Regex;
 
-use crate::core::app_icons::IconEntry;
+use crate::core::icon_files::IconEntry;
 use crate::core::symbols::IconStyle;
 
 pub const DEPENDENCY_MARKER: &str = "iconwire: compose-icons";

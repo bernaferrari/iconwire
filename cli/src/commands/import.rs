@@ -3,13 +3,10 @@ use colored::Colorize;
 use std::path::PathBuf;
 
 use crate::config::Config;
-use crate::core::app_icons::{generate_app_icons, merge_icon_entries, IconEntry};
-use crate::core::assets::{
-    hydrate_library_fallbacks, hydrate_vector_sources, load_codepoints, require_codepoint,
-};
+use crate::core::assets::{load_codepoints, require_codepoint};
 use crate::core::fetcher::Fetcher;
 use crate::core::font::{self, install_font_to_project};
-use crate::core::package_detect::detect_package;
+use crate::core::icon_files::{update_project_icons, IconEntry};
 use crate::core::symbols::{validate_icon_name, IconStyle, OutputMode};
 
 pub struct ImportOptions {
@@ -21,7 +18,7 @@ pub struct ImportOptions {
     pub font_mode: bool,
     pub vector_mode: bool,
     pub library_mode: bool,
-    pub no_app_icons: bool,
+    pub no_icon_files: bool,
     pub dry_run: bool,
     pub auto_yes: bool,
     pub force: bool,
@@ -41,18 +38,18 @@ pub fn run(icons: Vec<String>, project: PathBuf, options: ImportOptions) -> Resu
     if icons.is_empty() && config.output_mode != OutputMode::Font {
         bail!("Specify at least one icon name to import in vector or XML mode");
     }
-    if options.no_app_icons {
-        config.generate_app_icons = false;
+    if options.no_icon_files {
+        config.generate_icon_files = false;
     }
     if matches!(config.output_mode, OutputMode::Vector | OutputMode::Library)
-        && !config.generate_app_icons
+        && !config.generate_icon_files
     {
-        bail!("Vector and library modes require AppIcons.kt generation; remove --no-app-icons or choose --xml/--font");
+        bail!("Vector and library modes generate a Kotlin file per icon; remove --no-icon-files or choose --xml/--font");
     }
 
-    if config.generate_app_icons && !icons.is_empty() {
-        crate::core::app_icons::check_generation_target(
-            &config.resolve_app_icons_path(&project),
+    if config.generate_icon_files && !icons.is_empty() {
+        crate::core::icon_files::check_generation_target(
+            &config.resolve_icons_dir(&project),
             config.output_mode,
         )?;
     }
@@ -208,26 +205,15 @@ pub fn run(icons: Vec<String>, project: PathBuf, options: ImportOptions) -> Resu
         });
     }
 
-    let mut merged = merge_icon_entries(&config.resolve_app_icons_path(&project), &icon_entries);
-    if config.generate_app_icons && !icon_entries.is_empty() {
-        let app_icons_path = config.resolve_app_icons_path(&project);
-        let package = detect_package(&project, &config);
-        if config.output_mode == OutputMode::Vector && !options.dry_run {
-            hydrate_vector_sources(&mut merged, options.size)?;
-        } else if config.output_mode == OutputMode::Library && !options.dry_run {
-            hydrate_library_fallbacks(&mut merged, options.size)?;
-        }
-        generate_app_icons(
-            &app_icons_path,
-            package.as_deref(),
-            &merged,
-            config.output_mode,
-            options.dry_run,
-        )?;
-        println!("  {} {}", "✓".green(), app_icons_path.display());
-    }
+    let merged = update_project_icons(
+        &project,
+        &config,
+        &icon_entries,
+        options.size,
+        options.dry_run,
+    )?;
 
-    if !config.generate_app_icons || icon_entries.is_empty() {
+    if !config.generate_icon_files || icon_entries.is_empty() {
         return Ok(());
     }
     let compose_gradle_files = crate::core::gradle::sync_compose_icons_dependencies(

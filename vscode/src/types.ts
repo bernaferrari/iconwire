@@ -40,12 +40,12 @@ export interface SymbolIndex {
 export interface ProjectConfig {
   module?: string;
   package?: string;
-  app_icons_path?: string;
+  icons_dir?: string;
   font_dir?: string;
   drawable_dir?: string;
   naming_template?: string;
   output_mode?: string;
-  generate_app_icons?: boolean;
+  generate_icon_files?: boolean;
   prefer_compose?: boolean;
   remove_deprecated_deps?: boolean;
   default_style?: string;

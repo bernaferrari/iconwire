@@ -50,7 +50,7 @@ echo "==> iconwire migrate --dry-run"
 MIGRATE_OUT="$("$CLI" migrate --project "$FIXTURE" --dry-run 2>&1)"
 echo "$MIGRATE_OUT"
 echo "$MIGRATE_OUT" | grep -qi "preview complete"
-echo "$MIGRATE_OUT" | grep -q "AppIcons"
+echo "$MIGRATE_OUT" | grep -q "Icons.Outlined.Settings → OutlinedSettings"
 
 echo "==> iconwire replace Favorite --dry-run --import"
 REPLACE_OUT="$("$CLI" replace Favorite --project "$FIXTURE" --dry-run --import 2>&1)"

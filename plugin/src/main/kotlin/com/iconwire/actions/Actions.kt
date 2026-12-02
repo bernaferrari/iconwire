@@ -221,7 +221,7 @@ class SwitchBackendAction : AnAction() {
         val target = when (
             Messages.showDialog(
                 project,
-                "Choose the implementation behind the stable AppIcons.* façade.",
+                "Choose how the generated icon files are implemented. Call sites keep the same names.",
                 "IconWire Switch Backend",
                 arrayOf("Local Kotlin (.kt)", "compose-icons Library", "Android Drawable XML", "Cancel"),
                 0,

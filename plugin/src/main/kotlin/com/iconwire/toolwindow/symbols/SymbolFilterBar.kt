@@ -23,7 +23,7 @@ class SymbolFilterBar(
 ) : JBPanel<SymbolFilterBar>(GridBagLayout()) {
     val styleCombo = JComboBox(IconStyle.entries.map { it.label }.toTypedArray())
     val filledCheck = JCheckBox("Filled").apply {
-        toolTipText = "Uses Material Symbols FILL axis in AppIcons.kt (preview is approximate)"
+        toolTipText = "Uses the Material Symbols FILL axis in the generated icon (preview is approximate)"
     }
     val sizeSpinner = JSpinner(SpinnerNumberModel(defaultSize, 20, 48, 4))
     val refreshBtn = JButton("Refresh", AllIcons.Actions.Refresh)

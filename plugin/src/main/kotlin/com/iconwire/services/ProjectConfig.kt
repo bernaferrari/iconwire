@@ -8,11 +8,11 @@ import java.io.File
 data class ProjectConfig(
     val module: String? = null,
     val packageName: String? = null,
-    val appIconsPath: String? = null,
+    val iconsDir: String? = null,
     val fontDir: String? = null,
     val drawableDir: String? = null,
     val outputMode: String = "vector",
-    val generateAppIcons: Boolean? = null,
+    val generateIconFiles: Boolean? = null,
     val preferCompose: Boolean = true,
     val removeDeprecatedDeps: Boolean = true,
     val defaultSize: Int? = null,
@@ -25,17 +25,59 @@ data class ProjectConfig(
     val isVectorMode: Boolean get() =
         outputMode.equals("vector", ignoreCase = true) || outputMode.equals("library", ignoreCase = true)
 
-    fun resolveAppIconsFile(base: String): File {
-        appIconsPath?.let { path ->
+    /** Directory holding one generated Kotlin file per Compose icon. */
+    fun resolveIconsDir(base: String): File {
+        iconsDir?.let { path ->
             return resolveConfiguredPath(base, path)
         }
         module?.let { mod ->
-            return File(base, "${modulePath(mod)}/src/main/kotlin/ui/icons/AppIcons.kt")
+            return File(base, "${modulePath(mod)}/src/main/kotlin/ui/icons")
         }
         walkFor(base, "src/main/kotlin")?.let { kotlinRoot ->
-            return File(kotlinRoot, "ui/icons/AppIcons.kt")
+            return File(kotlinRoot, "ui/icons")
         }
-        return File(base, "app/src/main/kotlin/ui/icons/AppIcons.kt")
+        return File(base, "app/src/main/kotlin/ui/icons")
+    }
+
+    /**
+     * Package of the generated icons, matching the CLI: `package` from iconwire.toml,
+     * else the Android namespace followed by the icons directory's path under kotlin/ or java/.
+     */
+    fun iconsPackage(base: String): String? {
+        packageName?.takeIf { it.isNotBlank() }?.let { return it }
+        val dir = resolveIconsDir(base)
+        val parts = dir.path.split(File.separatorChar).filter { it.isNotEmpty() }
+        val root = parts.indexOfLast { it == "kotlin" || it == "java" }
+        val path = if (root < 0) null else parts.drop(root + 1)
+            .takeIf { segments -> segments.isNotEmpty() && segments.all { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) } }
+            ?.joinToString(".")
+        val namespace = namespace(base)
+        return when {
+            namespace != null && path != null && (path == namespace || path.startsWith("$namespace.")) -> path
+            namespace != null && path != null -> "$namespace.$path"
+            else -> namespace ?: path
+        }
+    }
+
+    private fun namespace(base: String): String? {
+        val roots = module?.let { listOf(File(base, modulePath(it))) } ?: listOf(File(base, "app"), File(base))
+        val patterns = listOf(
+            Regex("""namespace\s*=?\s*["']([^"']+)["']"""),
+            Regex("""applicationId\s*=?\s*["']([^"']+)["']"""),
+        )
+        for (root in roots) {
+            for (name in listOf("build.gradle.kts", "build.gradle")) {
+                val file = File(root, name)
+                if (!file.isFile) continue
+                val text = file.readText()
+                patterns.firstNotNullOfOrNull { it.find(text)?.groupValues?.get(1) }?.let { return it }
+            }
+            val manifest = File(root, "src/main/AndroidManifest.xml")
+            if (manifest.isFile) {
+                Regex("""package\s*=\s*"([^"]+)"""").find(manifest.readText())?.let { return it.groupValues[1] }
+            }
+        }
+        return null
     }
 
     fun resolveFontDir(base: String): File {
@@ -69,7 +111,8 @@ data class ProjectConfig(
     }
 
     companion object {
-        fun appIconReference(name: String, style: String, filled: Boolean, autoMirrored: Boolean = false): String {
+        /** The generated property for an icon variant, such as `OutlinedHome`. */
+        fun iconReference(name: String, style: String, filled: Boolean, autoMirrored: Boolean = false): String {
             val variant = when (style.lowercase()) {
                 "rounded" -> if (filled) "RoundedFilled" else "Rounded"
                 "sharp" -> if (filled) "SharpFilled" else "Sharp"
@@ -77,7 +120,7 @@ data class ProjectConfig(
             }
             val mirror = if (autoMirrored) "AutoMirrored" else ""
             val numericPrefix = if (mirror.isEmpty() && variant.isEmpty() && name.firstOrNull()?.isDigit() == true) "Icon" else ""
-            return "AppIcons.$mirror$variant$numericPrefix$name"
+            return "$mirror$variant$numericPrefix$name"
         }
 
         private val POPULAR_ICONS = listOf(
@@ -98,11 +141,11 @@ data class ProjectConfig(
             return ProjectConfig(
                 module = dto.module,
                 packageName = dto.packageName,
-                appIconsPath = dto.appIconsPath,
+                iconsDir = dto.iconsDir,
                 fontDir = dto.fontDir,
                 drawableDir = dto.drawableDir,
                 outputMode = dto.outputMode ?: "vector",
-                generateAppIcons = dto.generateAppIcons,
+                generateIconFiles = dto.generateIconFiles,
                 preferCompose = dto.preferCompose ?: true,
                 removeDeprecatedDeps = dto.removeDeprecatedDeps ?: true,
                 defaultSize = dto.defaultSize,
@@ -130,11 +173,11 @@ data class ProjectConfig(
             return ProjectConfig(
                 module = toml.getString("module"),
                 packageName = toml.getString("package"),
-                appIconsPath = toml.getString("app_icons_path"),
+                iconsDir = toml.getString("icons_dir"),
                 fontDir = toml.getString("font_dir"),
                 drawableDir = toml.getString("drawable_dir"),
                 outputMode = toml.getString("output_mode") ?: "vector",
-                generateAppIcons = toml.getBoolean("generate_app_icons"),
+                generateIconFiles = toml.getBoolean("generate_icon_files") ?: toml.getBoolean("generate_app_icons"),
                 preferCompose = toml.getBoolean("prefer_compose", true),
                 removeDeprecatedDeps = toml.getBoolean("remove_deprecated_deps", true),
                 defaultSize = toml.getLong("default_size")?.toInt(),
@@ -145,33 +188,14 @@ data class ProjectConfig(
             )
         }
 
-        fun detectPackage(appIconsFile: File): String? {
-            if (!appIconsFile.exists()) return null
-            val pkgRegex = Regex("^package\\s+([a-zA-Z0-9_.]+)")
-            appIconsFile.readLines().forEach { line ->
-                pkgRegex.find(line.trim())?.groupValues?.getOrNull(1)?.let { return it }
-            }
-            var dir = appIconsFile.parentFile
-            repeat(8) {
-                dir ?: return null
-                dir.listFiles()?.filter { it.extension == "kt" }?.forEach { kt ->
-                    pkgRegex.find(kt.readText().lineSequence().firstOrNull()?.trim() ?: "")?.let {
-                        return it.groupValues[1]
-                    }
-                }
-                dir = dir.parentFile
-            }
-            return null
-        }
-
         private data class ConfigDto(
             val module: String? = null,
             @SerializedName("package") val packageName: String? = null,
-            @SerializedName("app_icons_path") val appIconsPath: String? = null,
+            @SerializedName("icons_dir") val iconsDir: String? = null,
             @SerializedName("font_dir") val fontDir: String? = null,
             @SerializedName("drawable_dir") val drawableDir: String? = null,
             @SerializedName("output_mode") val outputMode: String? = null,
-            @SerializedName("generate_app_icons") val generateAppIcons: Boolean? = null,
+            @SerializedName("generate_icon_files") val generateIconFiles: Boolean? = null,
             @SerializedName("prefer_compose") val preferCompose: Boolean? = null,
             @SerializedName("remove_deprecated_deps") val removeDeprecatedDeps: Boolean? = null,
             @SerializedName("default_size") val defaultSize: Int? = null,

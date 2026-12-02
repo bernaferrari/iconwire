@@ -1,6 +1,6 @@
 ---
 name: iconwire
-description: Inspect, import, or migrate Material Symbols with IconWire in Flutter, Jetpack Compose, and Compose Multiplatform. Use for Flutter Icons and standalone Dart vector icon files, or for Compose material-icons dependencies, Icons variants, AppIcons.kt, backend switches, and drawable cleanup.
+description: Inspect, import, or migrate Material Symbols with IconWire in Flutter, Jetpack Compose, and Compose Multiplatform. Use for Flutter Icons and standalone Dart vector icon files, or for Compose material-icons dependencies, Icons variants, generated icon files, backend switches, and drawable cleanup.
 ---
 
 # IconWire
@@ -62,7 +62,7 @@ If neither works, stop and ask the user to install or build IconWire. Do not rec
    iconwire scan --project <project-root> --json
    ```
 
-   Require empty `usages` and `deprecated_deps`, then run the project's relevant build/tests. Inspect the diff for generated `AppIcons.kt`, source rewrites, and Gradle cleanup.
+   Require empty `usages` and `deprecated_deps`, then run the project's relevant build/tests. Inspect the diff for the generated icon files in `icons_dir`, source rewrites and imports, and Gradle cleanup.
 
 ## Flutter projects
 
@@ -74,16 +74,16 @@ Run `flutter pub get` before a resolved scan. Preview with `iconwire flutter mig
 - Use `xml` for notifications, widgets, Views, XML menus, shortcuts, or other resource-ID consumers.
 - Use `library` when the user prefers `composablehorizons/compose-icons`. IconWire adds only the used Material Symbols variant artifacts and keeps auto-mirrored directional icons local for correct RTL behavior.
 - Preserve `font` when the existing `iconwire.toml` deliberately selects it; it is supported but not the default.
-- Use `--vector`, `--xml`, `--library`, or `--font` to select a backend for a new façade. Use `switch` for existing managed façades or `--xml --no-app-icons` for a standalone resource.
+- Use `--vector`, `--xml`, `--library`, or `--font` to select a backend for a project's first icons. Use `switch` once icons are generated, or `--xml --no-icon-files` for a standalone resource.
 
-Variant names are intentionally collision-free: `Icons.Filled.Home` becomes `AppIcons.Home`, while alternatives use names such as `AppIcons.OutlinedHome`, `AppIcons.RoundedHome`, and `AppIcons.AutoMirroredArrowBack`.
+Each icon is its own Kotlin file in `icons_dir`, declaring one top-level property in the icons package, and call sites import it. Variant names are collision-free: `Icons.Filled.Home` becomes `Home`, while alternatives use names such as `OutlinedHome`, `RoundedHome`, and `AutoMirroredArrowBack`. When a file already uses the name for something else, IconWire writes the fully qualified name.
 
 ## Handle focused requests
 
 - Import icons only: `iconwire import <names...> --project <root>` plus an optional mode/style/fill override.
 - Replace selected usages: preview with `iconwire replace <names...> --project <root> --import --dry-run`; apply with `--auto-yes` after review.
 - Convert direct `compose-icons` Material Symbols: preview with `iconwire migrate --from symbols --to vector --project <root> --dry-run`. Use `--to xml` for direct `Icon` arguments. Apply the same source and target with `--auto-yes` after review.
-- Switch managed backends: preview with `iconwire switch <vector|xml|library> --project <root> --dry-run`; apply the same target with `--auto-yes`. The `AppIcons.*` façade stays stable.
+- Switch managed backends: preview with `iconwire switch <vector|xml|library> --project <root> --dry-run`; apply the same target with `--auto-yes`. The generated names stay the same, so call sites keep compiling.
 - Convert managed drawables to Kotlin: use `switch vector`; retain XML by default, and add `--cleanup-source` only when the user explicitly wants the old managed files deleted.
 - Preview unused XML: `iconwire cleanup --project <root>`.
 - Delete unused XML only when requested: rerun with `--apply --auto-yes` after reviewing the preview.

@@ -77,11 +77,11 @@ export function insertCode(
 
   if (outputMode === "font") {
     const name = /^[0-9]/.test(composeName) ? `Icon${composeName}` : composeName;
-    return filled ? `AppIcons.${name}Icon(filled = true)` : `AppIcons.${name}Icon()`;
+    return filled ? `${name}Icon(filled = true)` : `${name}Icon()`;
   }
 
-  if (outputMode === "vector" || outputMode === "library" || (outputMode === "xml" && config.generate_app_icons !== false)) {
-    return `AppIcons.${vectorComposeName(composeName, style, filled)}`;
+  if (outputMode === "vector" || outputMode === "library" || (outputMode === "xml" && config.generate_icon_files !== false)) {
+    return vectorComposeName(composeName, style, filled);
   }
 
   const styleLabel = filled && style.toLowerCase() === "outlined" ? "filled" : style.toLowerCase() + (filled ? "_filled" : "");
@@ -92,18 +92,4 @@ export function insertCode(
 
 export function popularIcons(): string[] {
   return POPULAR_ICONS;
-}
-
-export function appIconsImportPackage(config: ProjectConfig): string | null {
-  if (!config.module || !config.app_icons_path) {
-    return null;
-  }
-  const modulePath = config.module.replace(/^:/, "");
-  const kotlinPath = config.app_icons_path.replace(/\/[^/]+\.kt$/, "");
-  const segments = kotlinPath.split("/").filter(Boolean);
-  if (segments.length === 0) {
-    return null;
-  }
-  // Package is typically derived from kotlin path under module; callers can refine from file.
-  return segments.join(".");
 }

@@ -443,7 +443,7 @@ async function runSwitchBackend(): Promise<void> {
     return;
   }
   const action = await vscode.window.showWarningMessage(
-    `Switch managed AppIcons to ${picked.description}?`,
+    `Regenerate IconWire's Compose icons as ${picked.description}?`,
     { modal: true },
     "Preview",
     "Switch",

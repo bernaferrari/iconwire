@@ -29,12 +29,12 @@ class ProjectService(private val project: Project) {
         return config.resolveDrawableDir(base)
     }
 
-    fun findAppIconsFile(): File {
-        val base = project.basePath ?: return File("app/src/main/kotlin/ui/icons/AppIcons.kt")
-        return config.resolveAppIconsFile(base)
+    fun findIconsDir(): File {
+        val base = project.basePath ?: return File("app/src/main/kotlin/ui/icons")
+        return config.resolveIconsDir(base)
     }
 
-    fun appIconsPackage(): String? = ProjectConfig.detectPackage(findAppIconsFile())
+    fun iconsPackage(): String? = project.basePath?.let(config::iconsPackage)
 
     fun importFont(style: IconStyle): File? {
         val fontService = SymbolFontService.getInstance()
@@ -60,9 +60,9 @@ class ProjectService(private val project: Project) {
         }
         return if (config.isFontMode) {
             val name = if (composeName.firstOrNull()?.isDigit() == true) "Icon$composeName" else composeName
-            if (filled) "AppIcons.${name}Icon(filled = true)" else "AppIcons.${name}Icon()"
-        } else if (config.isVectorMode || config.generateAppIcons != false) {
-            ProjectConfig.appIconReference(composeName, style.label, filled)
+            if (filled) "${name}Icon(filled = true)" else "${name}Icon()"
+        } else if (config.isVectorMode || config.generateIconFiles != false) {
+            ProjectConfig.iconReference(composeName, style.label, filled)
         } else {
             val styleLabel = if (filled && style == IconStyle.OUTLINED) "filled"
                 else style.label.lowercase() + if (filled) "_filled" else ""
@@ -73,10 +73,10 @@ class ProjectService(private val project: Project) {
     }
 
     fun insertAtCursor(editor: Editor, code: String) {
-        PsiIconService.getInstance(project).insertAtCursor(editor, code, appIconsPackage())
+        PsiIconService.getInstance(project).insertAtCursor(editor, code, iconsPackage())
     }
 
-    fun shouldGenerateAppIcons(settingsGenerate: Boolean): Boolean =
-        config.generateAppIcons ?: settingsGenerate
+    fun shouldGenerateIconFiles(settingsGenerate: Boolean): Boolean =
+        config.generateIconFiles ?: settingsGenerate
 
 }

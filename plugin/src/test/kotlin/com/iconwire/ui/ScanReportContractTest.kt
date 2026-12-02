@@ -38,6 +38,6 @@ class ScanReportContractTest {
         val groups = IconApproveDialog.loadGroups(file, fontMode = true)
 
         assertEquals(2, groups.size)
-        assertTrue(groups.any { it.composeName == "Home" && it.replacement.contains("AppIcons.HomeIcon") })
+        assertTrue(groups.any { it.composeName == "Home" && it.replacement.startsWith("HomeIcon(") })
     }
 }

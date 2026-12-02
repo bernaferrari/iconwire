@@ -14,7 +14,7 @@ class IconWireSettings : PersistentStateComponent<IconWireSettings.State> {
         var defaultStyle: String = "Outlined",
         var defaultSize: Int = 24,
         var preferFilled: Boolean = false,
-        var generateAppIcons: Boolean = true,
+        var generateIconFiles: Boolean = true,
         var namingTemplate: String = "ic_{name}_{style}_{size}",
     )
 
@@ -36,9 +36,9 @@ class IconWireSettings : PersistentStateComponent<IconWireSettings.State> {
         get() = state.preferFilled
         set(value) { state.preferFilled = value }
 
-    var generateAppIcons: Boolean
-        get() = state.generateAppIcons
-        set(value) { state.generateAppIcons = value }
+    var generateIconFiles: Boolean
+        get() = state.generateIconFiles
+        set(value) { state.generateIconFiles = value }
 
     var namingTemplate: String
         get() = state.namingTemplate

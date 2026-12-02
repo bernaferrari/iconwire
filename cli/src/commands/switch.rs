@@ -8,11 +8,13 @@ use walkdir::{DirEntry, WalkDir};
 
 use crate::cli::Backend;
 use crate::config::Config;
-use crate::core::app_icons::{generate_app_icons, managed_backend, merge_icon_entries, IconEntry};
 use crate::core::apply::{preflight_apply, ApplyOptions};
 use crate::core::assets::{hydrate_library_fallbacks, hydrate_vector_sources};
 use crate::core::fetcher::Fetcher;
-use crate::core::package_detect::detect_package;
+use crate::core::icon_files::{
+    generate_icon_files, generated_call_names, managed_backend, merge_icon_entries, IconEntry,
+};
+use crate::core::package_detect::{detect_namespace, detect_package};
 use crate::core::symbols::OutputMode;
 
 pub fn run(
@@ -25,34 +27,31 @@ pub fn run(
 ) -> Result<()> {
     let target = backend.into();
     let mut config = Config::load(&project)?;
-    if !config.generate_app_icons {
-        bail!("Backend switching requires generate_app_icons = true in iconwire.toml");
+    if !config.generate_icon_files {
+        bail!("Backend switching requires generate_icon_files = true in iconwire.toml");
     }
-    let app_icons_path = config.resolve_app_icons_path(&project);
-    if !app_icons_path.is_file() {
+    let icons_dir = config.resolve_icons_dir(&project);
+    let Some(current) = managed_backend(&icons_dir)? else {
         bail!(
-            "No managed AppIcons file found at {}. Run `iconwire migrate` or `iconwire import <icon>` first.",
-            app_icons_path.display()
+            "No IconWire icon files found in {}. Run `iconwire migrate` or `iconwire import <icon>` first.",
+            icons_dir.display()
         );
-    }
-    let current = managed_backend(&app_icons_path)?.context("Missing managed AppIcons file")?;
+    };
     if current == OutputMode::Font {
         bail!(
             "Switching from the legacy font backend is not automatic. Migrate it to XML or vector calls first."
         );
     }
     if current == target && config.output_mode == target {
-        println!(
-            "{} AppIcons already uses the requested backend.",
-            "✓".green()
-        );
+        println!("{} Icons already use the requested backend.", "✓".green());
         return Ok(());
     }
 
-    let mut entries = merge_icon_entries(&app_icons_path, &[]);
+    let mut entries = merge_icon_entries(&icons_dir, &[]);
     if entries.is_empty() {
         bail!(
-            "AppIcons does not contain IconWire metadata. Import the drawable names once with `iconwire import ... --xml`, then rerun this command."
+            "No IconWire icon metadata found in {}.",
+            icons_dir.display()
         );
     }
 
@@ -99,25 +98,28 @@ pub fn run(
             true,
         )?;
     }
+    let package = detect_package(&project, &config);
     let source_changes = if (current == OutputMode::Xml) != (target == OutputMode::Xml) {
-        plan_app_icon_arguments(&project, &app_icons_path, target)?
+        plan_icon_arguments(
+            &project,
+            &icons_dir,
+            package.as_deref(),
+            &generated_call_names(&icons_dir),
+            target,
+        )?
     } else {
         Vec::new()
     };
     prepare_entries(&mut entries, &config, &project, target, dry_run)?;
-    let package = detect_package(&project, &config);
-    let generated = generate_app_icons(
-        &app_icons_path,
+    let generation = generate_icon_files(
+        &icons_dir,
         package.as_deref(),
+        detect_namespace(&project, &config).as_deref(),
         &entries,
         target,
         dry_run,
     )?;
-    println!(
-        "  {} {}",
-        if dry_run { "→".cyan() } else { "✓".green() },
-        app_icons_path.display()
-    );
+    generation.print(dry_run);
 
     for (path, updated) in &source_changes {
         if !dry_run {
@@ -154,11 +156,18 @@ pub fn run(
     );
 
     if cleanup_source && current == OutputMode::Xml && target != OutputMode::Xml {
-        for path in super::cleanup::unreferenced_drawables(
-            &project,
-            old_drawables,
-            Some((&app_icons_path, &generated)),
-        )? {
+        let projected: Vec<_> = generation
+            .files
+            .iter()
+            .map(|file| (file.path.clone(), file.content.clone()))
+            .chain(
+                generation
+                    .removed
+                    .iter()
+                    .map(|path| (path.clone(), String::new())),
+            )
+            .collect();
+        for path in super::cleanup::unreferenced_drawables(&project, old_drawables, &projected)? {
             if path.is_file() {
                 if !dry_run {
                     fs::remove_file(&path)
@@ -252,27 +261,38 @@ fn backend_name(mode: OutputMode) -> &'static str {
     }
 }
 
-fn plan_app_icon_arguments(
+/// Swap `painter =` and `imageVector =` on Icon arguments that reference a
+/// generated icon, since XML icons are Painters and the others ImageVectors.
+fn plan_icon_arguments(
     project: &Path,
-    app_icons_path: &Path,
+    icons_dir: &Path,
+    package: Option<&str>,
+    names: &std::collections::BTreeSet<String>,
     target: OutputMode,
 ) -> Result<Vec<(PathBuf, String)>> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
     let (from, to) = if target == OutputMode::Xml {
         ("imageVector", "painter")
     } else {
         ("painter", "imageVector")
     };
-    let pattern = Regex::new(&format!(r"\b{from}\s*=\s*AppIcons\."))?;
+    let alternatives = names
+        .iter()
+        .map(|name| regex::escape(name))
+        .collect::<Vec<_>>()
+        .join("|");
+    let qualifier = package
+        .map(|package| format!("(?:{}\\.)?", regex::escape(package)))
+        .unwrap_or_default();
+    let pattern = Regex::new(&format!(r"\b{from}\s*=\s*({qualifier})({alternatives})\b"))?;
     let config = Config::load(project)?;
     let root = config
         .module
         .as_ref()
         .map(|module| project.join(crate::config::module_path(module)))
         .unwrap_or_else(|| project.to_path_buf());
-    let package = fs::read_to_string(app_icons_path)?
-        .lines()
-        .find_map(|line| line.strip_prefix("package ").map(str::trim))
-        .map(str::to_owned);
     let mut changed = Vec::new();
     for entry in WalkDir::new(root)
         .into_iter()
@@ -281,37 +301,53 @@ fn plan_app_icon_arguments(
         .filter(|entry| entry.file_type().is_file())
     {
         let path = entry.path();
-        if path == app_icons_path || path.extension().and_then(|ext| ext.to_str()) != Some("kt") {
+        if path.parent() == Some(icons_dir)
+            || path.extension().and_then(|ext| ext.to_str()) != Some("kt")
+        {
             continue;
         }
         let content = fs::read_to_string(path)?;
         let masked = crate::core::scanner::mask_kotlin_non_code(&content);
-        let unrelated_import = masked
+        let imports: Vec<_> = masked
             .lines()
             .filter_map(|line| line.trim().strip_prefix("import "))
-            .any(|import| {
-                if let Some(owner) = import.strip_suffix(".AppIcons") {
-                    return package.as_deref().is_some_and(|package| package != owner);
-                }
-                import.ends_with(".Icon")
-                    && !matches!(
-                        import,
-                        "androidx.compose.material3.Icon" | "androidx.compose.material.Icon"
-                    )
-            });
-        if unrelated_import {
+            .map(str::trim)
+            .collect();
+        let custom_icon = imports.iter().any(|import| {
+            import.ends_with(".Icon")
+                && !matches!(
+                    *import,
+                    "androidx.compose.material3.Icon" | "androidx.compose.material.Icon"
+                )
+        });
+        if custom_icon {
             continue;
         }
+        let same_package = package.is_some_and(|package| {
+            masked
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("package "))
+                .is_some_and(|owner| owner.trim() == package)
+        });
         let mut updated = content.clone();
         let matches: Vec<_> = pattern
-            .find_iter(&masked)
-            .filter(|found| crate::core::wiring::is_icon_argument(&masked[..found.start()]))
+            .captures_iter(&masked)
+            .filter(|found| {
+                let whole = found.get(0).expect("match");
+                let qualified = found.get(1).is_some_and(|q| !q.as_str().is_empty());
+                let imported = package.is_some_and(|package| {
+                    imports.contains(&format!("{package}.{}", &found[2]).as_str())
+                });
+                (qualified || imported || same_package || package.is_none())
+                    && crate::core::wiring::is_icon_argument(&masked[..whole.start()])
+            })
+            .map(|found| found.get(0).expect("match").start())
             .collect();
         if matches.is_empty() {
             continue;
         }
-        for found in matches.into_iter().rev() {
-            updated.replace_range(found.start()..found.start() + from.len(), to);
+        for start in matches.into_iter().rev() {
+            updated.replace_range(start..start + from.len(), to);
         }
         changed.push((path.to_path_buf(), updated));
     }
@@ -371,13 +407,13 @@ mod tests {
     #[test]
     fn detects_all_managed_backends() {
         assert_eq!(
-            crate::core::app_icons::detect_backend(
+            crate::core::icon_files::detect_backend(
                 "Material Symbols via compose-icons Compose Multiplatform libraries"
             ),
             Some(OutputMode::Library)
         );
         assert_eq!(
-            crate::core::app_icons::detect_backend(
+            crate::core::icon_files::detect_backend(
                 "Material Symbols as local VectorDrawable resources"
             ),
             Some(OutputMode::Xml)
@@ -428,30 +464,43 @@ mod regression_tests {
     fn switch_rewrites_code_with_any_whitespace_in_target_module_only() {
         let dir = tempdir().unwrap();
         let root = dir.path();
-        fs::create_dir(root.join("app")).unwrap();
+        fs::create_dir_all(root.join("app/icons")).unwrap();
         fs::create_dir(root.join("feature")).unwrap();
         fs::write(root.join("iconwire.toml"), "module = \":app\"\n").unwrap();
-        let source = "Icon(painter=AppIcons.Home)\nIcon(painter\n =\n AppIcons.Home)\n// painter = AppIcons.Home\nval painter = AppIcons.Home\nCustom(painter = AppIcons.Home)\nval text = \"painter = AppIcons.Home\"\n";
+        let source = "package example\nimport example.icons.Home\nIcon(painter=Home)\nIcon(painter\n =\n Home)\n// painter = Home\nval painter = Home\nCustom(painter = Home)\nval text = \"painter = Home\"\nIcon(painter = HomeScreen)\n";
         let path = root.join("app/Screen.kt");
         fs::write(&path, source).unwrap();
         fs::write(root.join("feature/Screen.kt"), source).unwrap();
-        let facade = root.join("app/AppIcons.kt");
-        fs::write(&facade, "package example\n").unwrap();
         fs::write(
-            root.join("app/Other.kt"),
-            "package example\nimport other.AppIcons\nIcon(painter = AppIcons.Home)\n",
+            root.join("app/Qualified.kt"),
+            "package other\nIcon(painter = example.icons.Home)\n",
         )
         .unwrap();
-        let changes = plan_app_icon_arguments(root, &facade, OutputMode::Vector).unwrap();
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].0, path);
-        let updated = &changes[0].1;
-        assert!(updated.contains("imageVector=AppIcons.Home"));
-        assert!(updated.contains("imageVector\n =\n AppIcons.Home"));
-        assert!(updated.contains("// painter = AppIcons.Home"));
-        assert!(updated.contains("val painter = AppIcons.Home"));
-        assert!(updated.contains("Custom(painter = AppIcons.Home)"));
-        assert!(updated.contains("\"painter = AppIcons.Home\""));
+        fs::write(
+            root.join("app/Unrelated.kt"),
+            "package other\nimport other.Home\nIcon(painter = Home)\n",
+        )
+        .unwrap();
+        let names = ["Home".to_owned()].into_iter().collect();
+        let changes = plan_icon_arguments(
+            root,
+            &root.join("app/icons"),
+            Some("example.icons"),
+            &names,
+            OutputMode::Vector,
+        )
+        .unwrap();
+        let mut paths: Vec<_> = changes.iter().map(|change| change.0.clone()).collect();
+        paths.sort();
+        assert_eq!(paths, [root.join("app/Qualified.kt"), path.clone()]);
+        let updated = &changes.iter().find(|change| change.0 == path).unwrap().1;
+        assert!(updated.contains("Icon(imageVector=Home)"));
+        assert!(updated.contains("imageVector\n =\n Home)"));
+        assert!(updated.contains("// painter = Home"));
+        assert!(updated.contains("val painter = Home"));
+        assert!(updated.contains("Custom(painter = Home)"));
+        assert!(updated.contains("\"painter = Home\""));
+        assert!(updated.contains("Icon(painter = HomeScreen)"));
         assert_eq!(
             fs::read_to_string(root.join("feature/Screen.kt")).unwrap(),
             source

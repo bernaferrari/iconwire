@@ -10,9 +10,9 @@ import java.nio.file.Path
 class ProjectConfigTest {
     @Test
     fun approvalAndInsertionUseTheGeneratedVariantNames() {
-        assertEquals("AppIcons.Home", ProjectConfig.appIconReference("Home", "outlined", true))
-        assertEquals("AppIcons.OutlinedHome", ProjectConfig.appIconReference("Home", "outlined", false))
-        assertEquals("AppIcons.AutoMirroredRoundedFilledHome", ProjectConfig.appIconReference("Home", "rounded", true, true))
+        assertEquals("Home", ProjectConfig.iconReference("Home", "outlined", true))
+        assertEquals("OutlinedHome", ProjectConfig.iconReference("Home", "outlined", false))
+        assertEquals("AutoMirroredRoundedFilledHome", ProjectConfig.iconReference("Home", "rounded", true, true))
     }
 
     @Test
@@ -22,10 +22,10 @@ class ProjectConfigTest {
             """
             module = ":app"
             package = "com.example.app"
-            app_icons_path = "src/main/kotlin/ui/icons/AppIcons.kt"
+            icons_dir = "src/main/kotlin/ui/icons"
             default_style = "rounded"
             default_size = 32
-            generate_app_icons = false
+            generate_icon_files = false
             prefer_compose = false
             remove_deprecated_deps = false
             output_mode = "xml"
@@ -40,10 +40,10 @@ class ProjectConfigTest {
 
         assertEquals(":app", config.module)
         assertEquals("com.example.app", config.packageName)
-        assertEquals("src/main/kotlin/ui/icons/AppIcons.kt", config.appIconsPath)
+        assertEquals("src/main/kotlin/ui/icons", config.iconsDir)
         assertEquals("rounded", config.defaultStyle)
         assertEquals(32, config.defaultSize)
-        assertEquals(false, config.generateAppIcons)
+        assertEquals(false, config.generateIconFiles)
         assertFalse(config.preferCompose)
         assertFalse(config.removeDeprecatedDeps)
         assertEquals("xml", config.outputMode)
@@ -54,18 +54,36 @@ class ProjectConfigTest {
     }
 
     @Test
+    fun `icons package follows the namespace and the icons directory`(@TempDir tempDir: Path) {
+        tempDir.resolve("app").toFile().mkdirs()
+        tempDir.resolve("app/build.gradle.kts").toFile().writeText("android { namespace = \"com.example\" }")
+        val base = tempDir.toString()
+        assertEquals("com.example.ui.icons", ProjectConfig(module = ":app").iconsPackage(base))
+        assertEquals(
+            "com.example.icons",
+            ProjectConfig(module = ":app", iconsDir = "src/main/kotlin/com/example/icons").iconsPackage(base),
+        )
+        assertEquals("custom", ProjectConfig(module = ":app", packageName = "custom").iconsPackage(base))
+    }
+
+    @Test
+    fun `legacy generate key is still read`(@TempDir tempDir: Path) {
+        tempDir.resolve("iconwire.toml").toFile().writeText("generate_app_icons = false\n")
+        assertEquals(false, ProjectConfig.load(tempDir.toString()).generateIconFiles)
+    }
+
+    @Test
     fun `resolve paths relative to module`(@TempDir tempDir: Path) {
         val config = ProjectConfig(
             module = ":feature:home",
-            appIconsPath = "src/main/kotlin/ui/icons/AppIcons.kt",
+            iconsDir = "src/main/kotlin/ui/icons",
             fontDir = "src/main/res/font",
             drawableDir = "src/main/res/drawable",
         )
 
-        val appIcons = config.resolveAppIconsFile(tempDir.toString())
         assertEquals(
-            tempDir.resolve("feature/home/src/main/kotlin/ui/icons/AppIcons.kt").toFile(),
-            appIcons,
+            tempDir.resolve("feature/home/src/main/kotlin/ui/icons").toFile(),
+            config.resolveIconsDir(tempDir.toString()),
         )
         assertEquals(
             tempDir.resolve("feature/home/src/main/res/font").toFile(),

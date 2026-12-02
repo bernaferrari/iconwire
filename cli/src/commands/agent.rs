@@ -40,7 +40,8 @@ pub fn manifest(project: &Path) -> Result<Value> {
     let config = Config::load(&project)?;
     let root = root_arg(&project);
     let config_file = project.join("iconwire.toml");
-    let app_icons_file = config.resolve_app_icons_path(&project);
+    let icons_dir = config.resolve_icons_dir(&project);
+    let icons_package = crate::core::package_detect::detect_package(&project, &config);
     let symbol_index = SymbolIndex::cache_path()?;
 
     Ok(json!({
@@ -55,7 +56,8 @@ pub fn manifest(project: &Path) -> Result<Value> {
             "config_file": config_file,
             "config_exists": config_file.is_file(),
             "resolved_config": config,
-            "app_icons_file": app_icons_file,
+            "icons_dir": icons_dir,
+            "icons_package": icons_package,
             "drawable_dir": config.resolve_drawable_dir(&project),
             "symbol_index_cached": symbol_index.is_file()
         },
@@ -106,7 +108,7 @@ pub fn manifest(project: &Path) -> Result<Value> {
                 vec!["iconwire".into(), "switch".into(), "<vector|xml|library>".into(), "--project".into(), root.clone(), "--dry-run".into()],
                 false,
                 false,
-                "Preview a managed AppIcons backend switch without downloads or writes"
+                "Preview regenerating the icon files with another backend, without downloads or writes"
             ),
             "apply_switch": command(
                 vec!["iconwire".into(), "switch".into(), "<vector|xml|library>".into(), "--project".into(), root.clone(), "--auto-yes".into()],
@@ -135,7 +137,7 @@ pub fn manifest(project: &Path) -> Result<Value> {
             "force_policy": "Use --force only when the user explicitly authorizes bypassing the clean-worktree gate."
         },
         "output_modes": {
-            "vector": "Default; Compose ImageVector source in managed AppIcons.kt",
+            "vector": "Default; one Kotlin file per icon in icons_dir, holding its Compose ImageVector",
             "xml": "Android VectorDrawable resources for resource-ID consumers",
             "font": "Legacy compact variable-font implementation",
             "library": "Compose Multiplatform ImageVectors from composablehorizons/compose-icons"

@@ -28,7 +28,7 @@ class IconWireSettingsConfigurable(private val project: Project) : Configurable 
     private var sizeField: JBTextField? = null
     private var namingField: JBTextField? = null
     private var filledCheck: JBCheckBox? = null
-    private var appIconsCheck: JBCheckBox? = null
+    private var iconFilesCheck: JBCheckBox? = null
 
     override fun getDisplayName(): String = "IconWire"
 
@@ -45,7 +45,7 @@ class IconWireSettingsConfigurable(private val project: Project) : Configurable 
         sizeField = JBTextField()
         namingField = JBTextField()
         filledCheck = JBCheckBox("Prefer filled variant in preview and insert")
-        appIconsCheck = JBCheckBox("Generate AppIcons.kt on import/migrate")
+        iconFilesCheck = JBCheckBox("Generate a Kotlin file per icon on import/migrate")
 
         val cliHint = JBLabel(
             "<html><body style='color:#808080'>" +
@@ -77,7 +77,7 @@ class IconWireSettingsConfigurable(private val project: Project) : Configurable 
             .addComponent(filledCheck!!)
             .addComponent(TitledSeparator("Migration"))
             .addComponent(migrateButton)
-            .addComponent(appIconsCheck!!)
+            .addComponent(iconFilesCheck!!)
             .addComponent(projectHint)
             .addComponentFillVertically(JPanel(), 0)
             .panel.apply {
@@ -128,7 +128,7 @@ class IconWireSettingsConfigurable(private val project: Project) : Configurable 
             sizeField?.text?.toIntOrNull() != s.defaultSize ||
             namingField?.text != s.namingTemplate ||
             filledCheck?.isSelected != s.preferFilled ||
-            appIconsCheck?.isSelected != s.generateAppIcons
+            iconFilesCheck?.isSelected != s.generateIconFiles
     }
 
     override fun apply() {
@@ -138,7 +138,7 @@ class IconWireSettingsConfigurable(private val project: Project) : Configurable 
         s.defaultSize = sizeField?.text?.toIntOrNull()?.coerceIn(20, 48) ?: 24
         s.namingTemplate = namingField?.text?.trim()?.ifBlank { s.namingTemplate } ?: s.namingTemplate
         s.preferFilled = filledCheck?.isSelected ?: false
-        s.generateAppIcons = appIconsCheck?.isSelected ?: true
+        s.generateIconFiles = iconFilesCheck?.isSelected ?: true
     }
 
     override fun reset() {
@@ -148,6 +148,6 @@ class IconWireSettingsConfigurable(private val project: Project) : Configurable 
         sizeField?.text = s.defaultSize.toString()
         namingField?.text = s.namingTemplate
         filledCheck?.isSelected = s.preferFilled
-        appIconsCheck?.isSelected = s.generateAppIcons
+        iconFilesCheck?.isSelected = s.generateIconFiles
     }
 }

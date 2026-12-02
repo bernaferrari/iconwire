@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 use crate::config::Config;
-use crate::core::app_icons::snake_to_pascal;
 use crate::core::compose_icons::{variant_for_receiver, SymbolImports};
 use crate::core::gradle::DeprecatedDep;
+use crate::core::icon_files::snake_to_pascal;
 use crate::core::symbols::{IconStyle, OutputMode};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -145,7 +145,7 @@ impl Scanner {
             || project.to_path_buf(),
             |module| project.join(crate::config::module_path(module)),
         );
-        let facade = config.resolve_app_icons_path(project);
+        let icons_dir = config.resolve_icons_dir(project);
         let import_parser = SymbolImports::new()?;
         let reference = Regex::new(
             r"([A-Za-z_][A-Za-z0-9_]*|`[A-Za-z0-9_]+`)[ \t]*\.[ \t]*([A-Za-z]+)[ \t]*\.[ \t]*([A-Za-z_][A-Za-z0-9_]*|`[A-Za-z0-9_]+`)",
@@ -160,7 +160,7 @@ impl Scanner {
             let path = entry.path();
             if !entry.file_type().is_file()
                 || !self.should_scan(path)
-                || path == facade
+                || path.parent() == Some(icons_dir.as_path())
                 || !matches!(
                     path.extension().and_then(|ext| ext.to_str()),
                     Some("kt" | "kts")

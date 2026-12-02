@@ -169,9 +169,9 @@ pub enum Command {
         #[arg(long, conflicts_with_all = ["xml", "font", "vector"])]
         library: bool,
 
-        /// Skip AppIcons.kt generation (overrides iconwire.toml)
-        #[arg(long)]
-        no_app_icons: bool,
+        /// Wire XML or font icons directly instead of generating a Kotlin file per icon
+        #[arg(long, alias = "no-app-icons")]
+        no_icon_files: bool,
 
         /// Preview generated files and dependencies without writing
         #[arg(long)]
@@ -213,7 +213,7 @@ pub enum Command {
         #[arg(short, long)]
         auto_yes: bool,
 
-        /// Also fetch configured icon assets and update AppIcons.kt
+        /// Also fetch the icons and generate their Kotlin files
         #[arg(long)]
         import: bool,
 
@@ -257,7 +257,7 @@ pub enum Command {
         source: ComposeIconSource,
     },
 
-    /// Switch an IconWire-managed AppIcons façade between vector, XML, and library backends
+    /// Regenerate IconWire's Compose icon files with the vector, XML, or library backend
     Switch {
         /// Destination backend
         backend: Backend,

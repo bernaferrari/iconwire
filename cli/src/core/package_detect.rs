@@ -3,23 +3,53 @@ use std::path::{Path, PathBuf};
 
 use crate::config::Config;
 
+/// Package of the generated icon files: `package` from iconwire.toml, or the
+/// Android namespace followed by the icons directory's path under `kotlin/` or
+/// `java/` (`com.example` + `ui/icons` → `com.example.ui.icons`).
 pub fn detect_package(project: &Path, config: &Config) -> Option<String> {
-    if let Some(pkg) = &config.package {
-        if !pkg.is_empty() {
-            return Some(pkg.clone());
-        }
+    if let Some(pkg) = config.package.as_ref().filter(|pkg| !pkg.is_empty()) {
+        return Some(pkg.clone());
     }
-
-    for root in module_roots(project, config.module.as_deref()) {
-        if let Some(pkg) = find_in_gradle(&root) {
-            return Some(pkg);
+    let dir = config.resolve_icons_dir(project);
+    let namespace = detect_namespace(project, config);
+    let source_path = source_relative_package(&dir);
+    match (namespace, source_path) {
+        (Some(namespace), Some(path))
+            if path == namespace || path.starts_with(&format!("{namespace}.")) =>
+        {
+            Some(path)
         }
-        if let Some(pkg) = find_in_manifest(&root) {
-            return Some(pkg);
-        }
+        (Some(namespace), Some(path)) => Some(format!("{namespace}.{path}")),
+        (Some(namespace), None) => Some(namespace),
+        (None, Some(path)) => Some(path),
+        (None, None) => infer_from_kotlin_tree(&dir),
     }
+}
 
-    infer_from_kotlin_tree(&config.resolve_app_icons_path(project))
+/// The Android namespace, which owns the module's `R` class.
+pub fn detect_namespace(project: &Path, config: &Config) -> Option<String> {
+    module_roots(project, config.module.as_deref())
+        .iter()
+        .find_map(|root| find_in_gradle(root).or_else(|| find_in_manifest(root)))
+}
+
+fn source_relative_package(dir: &Path) -> Option<String> {
+    let parts: Vec<_> = dir
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let root = parts
+        .iter()
+        .rposition(|part| part == "kotlin" || part == "java")?;
+    let segments = &parts[root + 1..];
+    let valid = !segments.is_empty()
+        && segments.iter().all(|segment| {
+            segment.starts_with(|ch: char| ch.is_ascii_alphabetic() || ch == '_')
+                && segment
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        });
+    valid.then(|| segments.join("."))
 }
 
 fn module_roots(project: &Path, module: Option<&str>) -> Vec<PathBuf> {
@@ -56,8 +86,8 @@ fn find_in_manifest(dir: &Path) -> Option<String> {
     capture_first(&content, &[r#"package\s*=\s*"([^"]+)""#])
 }
 
-fn infer_from_kotlin_tree(app_icons_path: &Path) -> Option<String> {
-    let mut dir = app_icons_path.parent()?;
+fn infer_from_kotlin_tree(icons_dir: &Path) -> Option<String> {
+    let mut dir = icons_dir;
     for _ in 0..8 {
         if let Some(pkg) = find_package_in_dir(dir) {
             return Some(pkg);
@@ -97,6 +127,39 @@ fn capture_first(content: &str, patterns: &[&str]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icons_package_follows_the_namespace_and_source_path() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join("app")).unwrap();
+        std::fs::write(
+            temp.path().join("app/build.gradle.kts"),
+            "android { namespace = \"com.example\" }",
+        )
+        .unwrap();
+        let mut config = Config {
+            module: Some(":app".into()),
+            ..Config::default()
+        };
+        assert_eq!(
+            detect_package(temp.path(), &config).as_deref(),
+            Some("com.example.ui.icons")
+        );
+        assert_eq!(
+            detect_namespace(temp.path(), &config).as_deref(),
+            Some("com.example")
+        );
+        config.icons_dir = Some("src/main/kotlin/com/example/icons".into());
+        assert_eq!(
+            detect_package(temp.path(), &config).as_deref(),
+            Some("com.example.icons")
+        );
+        config.package = Some("custom".into());
+        assert_eq!(
+            detect_package(temp.path(), &config).as_deref(),
+            Some("custom")
+        );
+    }
 
     #[test]
     fn falls_back_to_groovy_gradle_file() {

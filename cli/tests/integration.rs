@@ -1,6 +1,6 @@
 use iconwire::config::Config;
-use iconwire::core::app_icons::{generate_app_icons, IconEntry};
 use iconwire::core::apply::{apply_wiring, ApplyOptions};
+use iconwire::core::icon_files::{generate_icon_files, IconEntry};
 use iconwire::core::scanner::Scanner;
 use iconwire::core::symbols::{IconStyle, OutputMode};
 use iconwire::core::wiring::WiringEngine;
@@ -34,7 +34,7 @@ fn dirty_compose_project() -> tempfile::TempDir {
     fs::create_dir_all(&source_dir).expect("source dir");
     fs::write(
         project.join("iconwire.toml"),
-        "module = \":app\"\napp_icons_path = \"src/main/kotlin/com/example/AppIcons.kt\"\n",
+        "module = \":app\"\nicons_dir = \"src/main/kotlin/com/example/icons\"\n",
     )
     .expect("config");
     fs::write(
@@ -149,7 +149,7 @@ fn scan_export_json_roundtrip() {
 }
 
 #[test]
-fn wiring_preview_adds_app_icons_import_and_removes_material_imports() {
+fn wiring_preview_adds_icon_import_and_removes_material_imports() {
     let input = r#"package com.example.demo
 
 import androidx.compose.material.icons.Icons
@@ -175,8 +175,11 @@ fun Demo() {
     );
     let (output, _) = engine.preview_content(input, None);
 
-    assert!(output.contains("import com.example.ui.icons.AppIcons"));
-    assert!(output.contains("AppIcons.FavoriteIcon"));
+    assert!(output.contains("import com.example.ui.icons.FavoriteIcon"));
+    assert!(
+        output.contains("FavoriteIcon(filled = true, contentDescription = \"Favorite\")"),
+        "{output}"
+    );
     assert!(!output.contains("material.icons"));
     assert!(!output.contains("Icons.Filled.Favorite"));
 }
@@ -205,7 +208,7 @@ fun Screen() {
     let config = Config {
         module: Some(":app".into()),
         package: Some("com.example.demo".into()),
-        app_icons_path: Some("src/main/kotlin/com/example/demo/AppIcons.kt".into()),
+        icons_dir: Some("src/main/kotlin/com/example/demo/icons".into()),
         output_mode: OutputMode::Font,
         ..Config::default()
     };
@@ -231,7 +234,10 @@ fun Screen() {
     .expect("apply");
 
     assert_eq!(changes.len(), 1);
-    assert!(changes[0].new_content.contains("AppIcons.HomeIcon"));
+    assert!(changes[0].new_content.contains("HomeIcon("));
+    assert!(!changes[0]
+        .new_content
+        .contains("import com.example.demo.HomeIcon"));
 }
 
 #[test]
@@ -278,14 +284,14 @@ fn agent_command_prints_versioned_json_contract() {
 }
 
 #[test]
-fn switch_moves_managed_xml_to_library_without_changing_app_icons_calls() {
+fn switch_moves_generated_xml_icons_to_library_and_updates_arguments() {
     let temp = tempfile::tempdir().expect("tempdir");
     let project = temp.path();
     let source_dir = project.join("app/src/main/kotlin/com/example");
     fs::create_dir_all(&source_dir).unwrap();
     fs::write(
         project.join("iconwire.toml"),
-        "module = \":app\"\npackage = \"com.example\"\napp_icons_path = \"src/main/kotlin/com/example/AppIcons.kt\"\noutput_mode = \"xml\"\n",
+        "module = \":app\"\npackage = \"com.example.icons\"\nicons_dir = \"src/main/kotlin/com/example/icons\"\noutput_mode = \"xml\"\n",
     )
     .unwrap();
     fs::write(
@@ -293,9 +299,10 @@ fn switch_moves_managed_xml_to_library_without_changing_app_icons_calls() {
         "dependencies {\n    implementation(\"androidx.compose.ui:ui\")\n}\n",
     )
     .unwrap();
-    let app_icons = source_dir.join("AppIcons.kt");
-    generate_app_icons(
-        &app_icons,
+    let icons_dir = source_dir.join("icons");
+    generate_icon_files(
+        &icons_dir,
+        Some("com.example.icons"),
         Some("com.example"),
         &[IconEntry {
             compose_name: "Home".into(),
@@ -314,7 +321,7 @@ fn switch_moves_managed_xml_to_library_without_changing_app_icons_calls() {
     let screen = source_dir.join("Screen.kt");
     fs::write(
         &screen,
-        "Icon(painter = AppIcons.Home, contentDescription = null)\n",
+        "package com.example\nimport com.example.icons.Home\nIcon(painter = Home, contentDescription = null)\n",
     )
     .unwrap();
 
@@ -324,11 +331,11 @@ fn switch_moves_managed_xml_to_library_without_changing_app_icons_calls() {
     review_commit(project);
     review_run(project, &["switch", "library", "--dry-run"], "");
     review_run(project, &["switch", "library", "--auto-yes"], "");
-    let generated = fs::read_to_string(&app_icons).unwrap();
-    assert!(generated.contains("MaterialSymbols.OutlinedFilled.IconwireLibraryHome"));
+    let generated = fs::read_to_string(icons_dir.join("Home.kt")).unwrap();
+    assert!(generated.contains("MaterialSymbols.OutlinedFilled.LibraryHome"));
     assert!(fs::read_to_string(&screen)
         .unwrap()
-        .contains("imageVector = AppIcons.Home"));
+        .contains("Icon(imageVector = Home, contentDescription = null)"));
     assert!(fs::read_to_string(project.join("app/build.gradle.kts"))
         .unwrap()
         .contains("icons-material-symbols-outlined-filled-cmp:2.2.1"));
@@ -381,15 +388,15 @@ fun screen() {
     );
     let output = String::from_utf8(preview.stdout).unwrap();
     assert!(
-        output.contains("Symbols.RoundedFilled.house → AppIcons.RoundedFilledHome"),
+        output.contains("Symbols.RoundedFilled.house → RoundedFilledHome"),
         "{output}"
     );
     assert!(
-        output.contains("Symbols.Sharp.Search → AppIcons.SharpSearch"),
+        output.contains("Symbols.Sharp.Search → SharpSearch"),
         "{output}"
     );
     assert_eq!(fs::read_to_string(&screen).unwrap(), source);
-    assert!(!root.join("app/AppIcons.kt").exists());
+    assert!(!root.join("app/icons").exists());
 
     let xml_preview = Command::new(env!("CARGO_BIN_EXE_iconwire"))
         .args([
@@ -421,20 +428,21 @@ fun screen() {
     );
     let updated = fs::read_to_string(&screen).unwrap();
     assert!(
-        updated.contains("val standalone = AppIcons.RoundedFilledHome"),
+        updated.contains("val standalone = RoundedFilledHome"),
         "{updated}"
     );
-    assert!(
-        updated.contains("imageVector = AppIcons.SharpSearch"),
-        "{updated}"
-    );
+    assert!(updated.contains("imageVector = SharpSearch"), "{updated}");
     assert!(updated.contains("Icons.Filled.Home"), "{updated}");
     assert!(
         updated.contains(r#""Symbols.RoundedFilled.house""#),
         "{updated}"
     );
     assert!(!updated.contains("import com.composables"), "{updated}");
-    assert!(fs::read_to_string(root.join("app/AppIcons.kt"))
+    assert!(
+        updated.contains("import com.example.icons.SharpSearch\n"),
+        "{updated}"
+    );
+    assert!(fs::read_to_string(root.join("app/icons/SharpSearch.kt"))
         .unwrap()
         .contains("val SharpSearch: ImageVector"));
     assert!(fs::read_to_string(root.join("iconwire.toml"))
@@ -467,7 +475,7 @@ fn migrate_and_replace_preflight_before_writing_assets() {
         assert_eq!(fs::read_to_string(&source).unwrap(), before);
         assert!(!project.join("app/src/main/res/font").exists());
         assert!(!project
-            .join("app/src/main/kotlin/com/example/AppIcons.kt")
+            .join("app/src/main/kotlin/com/example/icons")
             .exists());
     }
 }
@@ -511,7 +519,7 @@ fn review_fixture() -> tempfile::TempDir {
     )
     .unwrap();
     fs::write(root.join("cache/symbols-index.json"), r#"{"version":2,"updated_at":"fixture","icons":[{"name":"home","codepoint":"e88a","styles":["outlined","rounded","sharp"]},{"name":"search","codepoint":"e8b6","styles":["outlined","rounded","sharp"]}]}"#).unwrap();
-    fs::write(root.join("iconwire.toml"), "module = \":app\"\npackage = \"com.example\"\napp_icons_path = \"AppIcons.kt\"\noutput_mode = \"library\"\n").unwrap();
+    fs::write(root.join("iconwire.toml"), "module = \":app\"\npackage = \"com.example.icons\"\nicons_dir = \"icons\"\noutput_mode = \"library\"\n").unwrap();
     fs::write(root.join("app/build.gradle.kts"), "dependencies {\n implementation(\"androidx.compose.material:material-icons-extended:1.0\")\n}\n").unwrap();
     fs::write(root.join("app/Screen.kt"), "package com.example\nimport androidx.compose.material.icons.Icons\nimport androidx.compose.material.icons.filled.Home\nfun screen() { Icon(Icons.Filled.Home, contentDescription = null) }\n").unwrap();
     run_git(root, &["init", "--quiet"]);
@@ -578,7 +586,7 @@ fn cancelled_migrations_and_replacements_write_nothing() {
             "{}",
             String::from_utf8_lossy(&status.stdout)
         );
-        assert!(!root.join("app/AppIcons.kt").exists());
+        assert!(!root.join("app/icons").exists());
     }
 }
 
@@ -593,10 +601,11 @@ fn incremental_library_imports_keep_all_dependencies_and_imports() {
         &["import", "search", "--style", "rounded", "--auto-yes"],
         "",
     );
-    let source = fs::read_to_string(root.join("app/AppIcons.kt")).unwrap();
+    let home = fs::read_to_string(root.join("app/icons/Home.kt")).unwrap();
+    let search = fs::read_to_string(root.join("app/icons/RoundedSearch.kt")).unwrap();
     let build = fs::read_to_string(root.join("app/build.gradle.kts")).unwrap();
-    assert!(source.contains("as IconwireLibraryHome"));
-    assert!(source.contains("as IconwireLibraryRoundedSearch"));
+    assert!(home.contains("as LibraryHome"));
+    assert!(search.contains("as LibraryRoundedSearch"));
     assert!(build.contains("icons-material-symbols-outlined-filled-cmp"));
     assert!(build.contains("icons-material-symbols-rounded-cmp"));
     review_commit(root);
@@ -606,8 +615,8 @@ fn incremental_library_imports_keep_all_dependencies_and_imports() {
         "",
     );
     assert_eq!(
-        source,
-        fs::read_to_string(root.join("app/AppIcons.kt")).unwrap()
+        search,
+        fs::read_to_string(root.join("app/icons/RoundedSearch.kt")).unwrap()
     );
 }
 
@@ -689,9 +698,10 @@ val example = "\${Icons.Filled.Home.name}"
     assert_eq!(fs::read_to_string(&source).unwrap(), input);
     review_run(root, &["migrate", "--auto-yes"], "");
     let updated = fs::read_to_string(&source).unwrap();
-    assert!(updated.contains("val qualified = AppIcons.Home"));
-    assert!(updated.contains(r#"val template = "${AppIcons.Home.name}""#));
-    assert!(updated.contains(r#"{ "${AppIcons.Home.name}" }"#));
+    assert!(updated.contains("val qualified = Home\n"), "{updated}");
+    assert!(updated.contains(r#"val template = "${Home.name}""#));
+    assert!(updated.contains(r#"{ "${Home.name}" }"#));
+    assert!(updated.contains("import com.example.icons.Home\n"));
     assert!(updated.contains(r#"else "Icons.Filled.Home""#));
     assert!(updated.contains(r#"val example = "\${Icons.Filled.Home.name}""#));
     assert!(!updated.contains("androidx.compose.material.icons"));
@@ -716,9 +726,8 @@ fn partial_approval_preserves_dependencies_and_skipped_assets() {
     assert!(fs::read_to_string(root.join("app/Other.kt"))
         .unwrap()
         .contains("Icons.Rounded.Search"));
-    assert!(!fs::read_to_string(root.join("app/AppIcons.kt"))
-        .unwrap()
-        .contains("RoundedSearch"));
+    assert!(root.join("app/icons/Home.kt").is_file());
+    assert!(!root.join("app/icons/RoundedSearch.kt").exists());
 }
 
 #[test]
@@ -727,7 +736,7 @@ fn import_dry_run_is_offline_and_dirty_apply_is_blocked() {
     let root = fixture.path();
     fs::remove_dir_all(root.join("cache")).unwrap();
     review_run(root, &["import", "home", "--dry-run"], "");
-    assert!(!root.join("app/AppIcons.kt").exists());
+    assert!(!root.join("app/icons").exists());
     fs::write(root.join("notes.txt"), "dirty").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_iconwire"))
         .args(["import", "home", "--auto-yes", "--project"])
@@ -736,7 +745,7 @@ fn import_dry_run_is_offline_and_dirty_apply_is_blocked() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("uncommitted"));
-    assert!(!root.join("app/AppIcons.kt").exists());
+    assert!(!root.join("app/icons").exists());
 }
 
 #[test]
@@ -757,9 +766,9 @@ fn replace_respects_exact_reference_and_preserves_longer_identifiers() {
         "",
     );
     let text = fs::read_to_string(screen).unwrap();
-    assert!(text.contains(
-        "val a = AppIcons.Home; val b = Icons.Filled.HomeWork; val c = Icons.Outlined.Home"
-    ));
+    assert!(
+        text.contains("val a = Home; val b = Icons.Filled.HomeWork; val c = Icons.Outlined.Home")
+    );
     assert!(text.contains("import androidx.compose.material.icons.filled.HomeWork"));
     let scan = review_run(root, &["scan", "--json"], "");
     let report: serde_json::Value = serde_json::from_slice(&scan.stdout).unwrap();
@@ -767,26 +776,32 @@ fn replace_respects_exact_reference_and_preserves_longer_identifiers() {
 }
 
 #[test]
-fn switching_and_importing_protect_existing_facades() {
+fn importing_never_overwrites_files_iconwire_did_not_generate() {
     let fixture = review_fixture();
     let root = fixture.path();
-    let path = root.join("app/AppIcons.kt");
-    let custom = "object AppIcons { val Home: Painter get() = painterResource(R.drawable.ic_home) }\nfun myUtility() = 42\n";
+    fs::create_dir_all(root.join("app/icons")).unwrap();
+    let path = root.join("app/icons/OutlinedSearch.kt");
+    let custom = "package com.example.icons\nval OutlinedSearch = 42\n";
     fs::write(&path, custom).unwrap();
     review_commit(root);
-    for command in [["switch", "vector"], ["import", "search"]] {
-        for mode in ["--dry-run", "--auto-yes"] {
-            let output = Command::new(env!("CARGO_BIN_EXE_iconwire"))
-                .args(command)
-                .args([mode, "--project"])
-                .arg(root)
-                .output()
-                .unwrap();
-            assert!(!output.status.success());
-            assert!(String::from_utf8_lossy(&output.stderr).contains("no intact IconWire region"));
-            assert_eq!(fs::read_to_string(&path).unwrap(), custom);
-        }
+    for mode in ["--dry-run", "--auto-yes"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_iconwire"))
+            .args(["import", "search", mode, "--project"])
+            .arg(root)
+            .env("ICONWIRE_CACHE_DIR", root.join("cache"))
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("not generated by IconWire"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), custom);
     }
+    let output = Command::new(env!("CARGO_BIN_EXE_iconwire"))
+        .args(["switch", "vector", "--dry-run", "--project"])
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("No IconWire icon files"));
 }
 
 #[test]

@@ -49,13 +49,16 @@ class PsiIconService(private val project: Project) {
         return null
     }
 
-    fun insertAtCursor(editor: Editor, code: String, appIconsPackage: String?) {
+    fun insertAtCursor(editor: Editor, code: String, iconsPackage: String?) {
         val document = editor.document
         val offset = editor.caretModel.offset
         document.insertString(offset, code)
 
-        if (appIconsPackage != null && code.startsWith("AppIcons.")) {
-            addImportIfMissing(editor, "$appIconsPackage.AppIcons")
+        // Generated icons are top-level declarations, one per file, named like the reference.
+        val name = Regex("^[A-Za-z_][A-Za-z0-9_]*").find(code)?.value
+        val filePackage = Regex("^package\\s+([\\w.]+)", RegexOption.MULTILINE).find(document.text)?.groupValues?.get(1)
+        if (iconsPackage != null && name != null && !code.startsWith("painterResource(") && filePackage != iconsPackage) {
+            addImportIfMissing(editor, "$iconsPackage.$name")
         }
     }
 

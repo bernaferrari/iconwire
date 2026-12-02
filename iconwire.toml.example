@@ -1,18 +1,18 @@
 # IconWire configuration — copy to iconwire.toml in your project root
 
 module = ":app"
-# package = "com.example.app"   # optional — auto-detected from Gradle/Manifest if omitted
+# package = "com.example.app.ui.icons"   # optional — defaults to the namespace + icons_dir path
 
 # Paths: module-relative when `module` is set, otherwise project-relative
 drawable_dir = "src/main/res/drawable"
-app_icons_path = "src/main/kotlin/ui/icons/AppIcons.kt"
+icons_dir = "src/main/kotlin/ui/icons"   # one generated Kotlin file per icon
 font_dir = "src/main/res/font"
 
 default_style = "outlined"   # outlined | rounded | sharp
 default_size = 24
 naming_template = "ic_{name}_{style}_{size}"
 
-generate_app_icons = true
+generate_icon_files = true
 prefer_compose = true
 output_mode = "vector"       # vector (default) | xml | library | font
 compose_icons_version = "2.2.1" # used only by library mode

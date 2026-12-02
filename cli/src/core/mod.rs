@@ -1,4 +1,3 @@
-pub mod app_icons;
 pub mod apply;
 pub mod assets;
 pub mod compose_icons;
@@ -7,6 +6,7 @@ pub mod font;
 pub mod git;
 pub mod glyph;
 pub mod gradle;
+pub mod icon_files;
 pub mod imports;
 pub mod package_detect;
 pub mod scanner;

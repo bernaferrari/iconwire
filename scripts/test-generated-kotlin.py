@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix='iconwire-kotlin-') as temporary:
             for name, codepoint in [('home', 'e88a'), ('search', 'e8b6')]
         ]}))
     (root / '.gitignore').write_text('cache/\n')
-    (root / 'iconwire.toml').write_text('module = ":app"\npackage = "example"\napp_icons_path = "AppIcons.kt"\noutput_mode = "library"\n')
+    (root / 'iconwire.toml').write_text('module = ":app"\npackage = "example.icons"\nicons_dir = "icons"\noutput_mode = "library"\n')
     (app / 'build.gradle.kts').write_text('dependencies {\n implementation("androidx.compose.material:material-icons-extended:1.0")\n}\n')
     (app / 'Screen.kt').write_text('''package example
 import androidx.compose.material.icons.Icons
@@ -82,7 +82,7 @@ val skipped = Icons.Filled.HomeWork
     for name, text in fixtures.items():
         (app / name).write_text(text)
     try:
-        command(['kotlinc', *map(str, app.glob('*.kt')), '-d', str(root / 'compiled.jar')])
+        command(['kotlinc', *map(str, app.rglob('*.kt')), '-d', str(root / 'compiled.jar')])
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stderr) from error
     print('Generated Kotlin compiles after migration, incremental import and selective replacement.')

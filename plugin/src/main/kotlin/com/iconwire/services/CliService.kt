@@ -108,8 +108,8 @@ class CliService(private val project: Project) {
             "--size", size.toString(),
         )
         if (filled) args.add("--filled")
-        if (!ProjectService.getInstance(project).shouldGenerateAppIcons(settings.generateAppIcons)) {
-            args.add("--no-app-icons")
+        if (!ProjectService.getInstance(project).shouldGenerateIconFiles(settings.generateIconFiles)) {
+            args.add("--no-icon-files")
         }
         return runAsync(*args.toTypedArray())
     }

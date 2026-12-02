@@ -141,7 +141,7 @@ pub fn kotlin_vector_cache_path(
 
 /// Extract the self-contained builder expression from Google's generated Kotlin file.
 /// Keeping the endpoint's package and property declarations out of generated projects
-/// prevents namespace collisions and lets IconWire expose a stable AppIcons API.
+/// prevents namespace collisions and lets IconWire generate one stable property per icon.
 pub fn extract_image_vector_builder(source: &str) -> Result<String> {
     let start = source.find("ImageVector.Builder(").ok_or_else(|| {
         anyhow::anyhow!("Google renderer response did not contain ImageVector.Builder")

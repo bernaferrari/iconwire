@@ -310,18 +310,15 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   private async kotlinSymbol(cli: IconWireCli, entry: SymbolEntry, variant: BrowserState) {
     const project = await cli.composeProject();
     const code = insertCode(entry.name, variant.style, variant.filled, variant.size, project.resolved_config);
-    let facade = "";
-    try {
-      facade = await fs.promises.readFile(project.app_icons_file, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    const member = /^AppIcons\.(\w+)/.exec(code)?.[1];
+    // Each generated icon lives in its own file, named after its property
+    // (font mode calls the `…Icon` composable declared in that file).
+    const member = /^(\w+)/.exec(code)?.[1];
     const resource = /R\.drawable\.(\w+)/.exec(code)?.[1];
-    const exists = member ? new RegExp(`^\\s*(?:val|fun)\\s+${member}\\b`, "m").test(facade)
-      : !!(resource && project.drawable_dir && fs.existsSync(path.join(project.drawable_dir, resource + ".xml")));
-    const pkg = /^\s*package\s+([\w.]+)/m.exec(facade)?.[1];
-    return { code, exists, importLine: member && pkg ? `import ${pkg}.AppIcons` : undefined };
+    const exists = resource
+      ? !!(project.drawable_dir && fs.existsSync(path.join(project.drawable_dir, resource + ".xml")))
+      : !!member && fs.existsSync(path.join(project.icons_dir, (code.includes("(") ? member.replace(/Icon$/, "") : member) + ".kt"));
+    const pkg = project.icons_package;
+    return { code, exists, importLine: member && !resource && pkg ? `import ${pkg}.${member}` : undefined };
   }
 
   private async insertAtCursor(): Promise<void> {
@@ -389,7 +386,8 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       const text = editor.document.getText();
       const pkg = /^package[^\S\r\n]+[^\r\n]+\r?\n/m.exec(text);
       const offset = pkg ? pkg.index + pkg[0].length : 0;
-      const importText = symbol.importLine && !text.split(/\r?\n/).includes(symbol.importLine) ? symbol.importLine + "\n" : "";
+      const samePackage = !!symbol.importLine && pkg?.[0].trim() === `package ${symbol.importLine.slice(7, symbol.importLine.lastIndexOf("."))}`;
+      const importText = symbol.importLine && !samePackage && !text.split(/\r?\n/).includes(symbol.importLine) ? symbol.importLine + "\n" : "";
       const success = await editor.edit((builder) => {
         if (importText && editor.document.offsetAt(selection.start) === offset) {
           builder.replace(selection, importText + symbol.code);

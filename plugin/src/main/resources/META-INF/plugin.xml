@@ -63,7 +63,7 @@
             <action id="IconWire.SwitchBackend"
                     class="com.iconwire.actions.SwitchBackendAction"
                     text="Switch Icon Backend..."
-                    description="Switch AppIcons between local Kotlin vectors, compose-icons, and Android drawables"/>
+                    description="Regenerate the icon files as local Kotlin vectors, compose-icons, or Android drawables"/>
             <separator/>
             <action id="IconWire.OpenToolWindow"
                     class="com.iconwire.actions.OpenToolWindowAction"

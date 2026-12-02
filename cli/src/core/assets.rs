@@ -5,9 +5,9 @@ use std::fs;
 use std::path::Path;
 
 use crate::config::Config;
-use crate::core::app_icons::IconEntry;
 use crate::core::fetcher::Fetcher;
 use crate::core::font::{self, install_font_to_project, CodepointIndex};
+use crate::core::icon_files::IconEntry;
 use crate::core::scanner::IconUsage;
 use crate::core::symbols::{IconStyle, OutputMode, SymbolIndex, USER_AGENT};
 

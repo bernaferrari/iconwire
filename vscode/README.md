@@ -2,7 +2,7 @@
 
 **Find any of the 4,300+ Material Symbols, drop it into your Flutter or Compose code, and migrate old `Icons.*` usages — without leaving the editor.**
 
-![The IconWire symbol browser in dark and light themes. Left: the Popular section with Favorite selected and Fill on, showing its AppIcons code and Insert Icon action. Right: a search for "arrow" in the Rounded style, with the matching part of each name highlighted and Arrow Forward selected.](images/symbol-browser.png)
+![The IconWire symbol browser in dark and light themes. Left: the Popular section with Favorite selected and Fill on, showing the code it inserts and the Insert Icon action. Right: a search for "arrow" in the Rounded style, with the matching part of each name highlighted and Arrow Forward selected.](images/symbol-browser.png)
 
 - **Browse and search** every Material Symbol in Outlined, Rounded, or Sharp, with Fill and optical size, right in the sidebar. Tiles show readable names with search matches highlighted. Select a tile to see its exact identifier.
 - **Insert in one click.** IconWire writes the icon reference at your cursor and adds the import for you.
@@ -69,7 +69,15 @@ SymbolIcon(home)
 
 `SymbolIcon` is a small widget that IconWire writes to `lib/iconwire/symbol_icon.dart` and every icon file exports. It follows `IconTheme` like `Icon` does. IconWire adds no font assets or `pubspec.yaml` entries. If another import already provides the same name, IconWire adds an import prefix. To change `file_layout`, `file_case`, or `constant_case`, run **IconWire: Open Flutter Settings**, which opens your package's `iconwire.toml`.
 
-**Kotlin / Compose.** The picker shows **Insert Icon** for an existing symbol and **Add and insert** when it needs to generate the symbol first. IconWire adds the `AppIcons` import when needed.
+**Kotlin / Compose.** The picker shows **Insert Icon** for an existing symbol and **Add and insert** when it needs to generate the symbol first. Each Compose icon is its own Kotlin file in `icons_dir` (by default `src/main/kotlin/ui/icons`), and IconWire adds its import. An outlined Home icon is inserted as:
+
+```kotlin
+import com.example.ui.icons.OutlinedHome
+
+Icon(OutlinedHome, contentDescription = "Home")
+```
+
+IconWire inserts the `OutlinedHome` reference at the cursor; the `Icon` call is yours.
 
 > Adding a new icon changes project files, so it needs a clean Git worktree. Save your edits and commit or stash them first. If the worktree isn't clean, IconWire offers to open Source Control.
 

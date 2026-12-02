@@ -23,24 +23,24 @@ describe("insertCode", () => {
   it("generates an ImageVector reference by default", () => {
     assert.equal(
       insertCode("home", "outlined", false, 24, {}),
-      "AppIcons.OutlinedHome",
+      "OutlinedHome",
     );
   });
 
-  it("generates AppIcons composable in font mode", () => {
+  it("generates the icon composable in font mode", () => {
     assert.equal(
       insertCode("home", "outlined", true, 24, { output_mode: "font" }),
-      "AppIcons.HomeIcon(filled = true)",
+      "HomeIcon(filled = true)",
     );
   });
 
   it("uses the stable façade for managed XML", () => {
-    assert.equal(insertCode("home", "rounded", true, 24, { output_mode: "xml" }), "AppIcons.RoundedFilledHome");
+    assert.equal(insertCode("home", "rounded", true, 24, { output_mode: "xml" }), "RoundedFilledHome");
   });
 
   it("generates painterResource in xml mode", () => {
     assert.equal(
-      insertCode("search", "outlined", false, 24, { output_mode: "xml", generate_app_icons: false }),
+      insertCode("search", "outlined", false, 24, { output_mode: "xml", generate_icon_files: false }),
       "painterResource(R.drawable.ic_search_outlined_24)",
     );
   });
@@ -48,7 +48,7 @@ describe("insertCode", () => {
   it("generates the stable ImageVector reference in library mode", () => {
     assert.equal(
       insertCode("home", "rounded", true, 24, { output_mode: "library" }),
-      "AppIcons.RoundedFilledHome",
+      "RoundedFilledHome",
     );
   });
 });

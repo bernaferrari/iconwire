@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 use crate::config::{module_path, Config};
-use crate::core::app_icons::IconEntry;
 use crate::core::compose_icons::{dependencies as compose_icons_dependencies, DEPENDENCY_MARKER};
+use crate::core::icon_files::IconEntry;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeprecatedDep {
@@ -188,7 +188,7 @@ pub fn sync_compose_icons_dependencies(
         let coordinates = compose_icons_dependencies(icons, &config.compose_icons_version);
         if !coordinates.is_empty() {
             let common_source = config
-                .resolve_app_icons_path(project)
+                .resolve_icons_dir(project)
                 .components()
                 .any(|part| part.as_os_str() == "commonMain");
             insert_dependencies(&mut lines, &coordinates, &content, common_source);
@@ -218,8 +218,8 @@ fn target_build_file(project: &Path, config: &Config) -> Option<PathBuf> {
         return None;
     }
 
-    let app_icons = config.resolve_app_icons_path(project);
-    for ancestor in app_icons.ancestors() {
+    let icons_dir = config.resolve_icons_dir(project);
+    for ancestor in icons_dir.ancestors() {
         for name in ["build.gradle.kts", "build.gradle"] {
             let candidate = ancestor.join(name);
             if candidate.is_file() && candidate != project.join(name) {

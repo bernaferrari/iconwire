@@ -42,7 +42,7 @@ pub fn run(project: PathBuf, apply: bool, force: bool, auto_yes: bool) -> Result
         }
     }
 
-    let unused = unreferenced_drawables(&project, candidates, None)?;
+    let unused = unreferenced_drawables(&project, candidates, &[])?;
     if unused.is_empty() {
         println!("{}", "No unused ic_* drawables found.".green());
         return Ok(());
@@ -87,11 +87,11 @@ fn module_root(project: &Path, module: Option<&str>) -> PathBuf {
 }
 
 /// Check candidate names against project sources, including consumers in sibling modules.
-/// During a switch the projected façade replaces the on-disk version for preview parity.
+/// During a switch the projected icon files replace the on-disk versions for preview parity.
 pub(super) fn unreferenced_drawables(
     project: &Path,
     candidates: Vec<PathBuf>,
-    facade: Option<(&Path, &str)>,
+    projected: &[(PathBuf, String)],
 ) -> Result<Vec<PathBuf>> {
     let mut unused: HashSet<_> = candidates
         .iter()
@@ -119,9 +119,9 @@ pub(super) fn unreferenced_drawables(
             continue;
         }
         let disk;
-        let text = match facade {
-            Some((file, text)) if path == file => text,
-            _ => {
+        let text = match projected.iter().find(|(file, _)| file == path) {
+            Some((_, text)) => text,
+            None => {
                 disk = fs::read_to_string(path)?;
                 &disk
             }
@@ -148,11 +148,11 @@ pub(super) fn unreferenced_drawables(
 mod tests {
     use super::*;
     #[test]
-    fn switch_cleanup_keeps_external_references_and_uses_projected_facade() {
+    fn switch_cleanup_keeps_external_references_and_uses_projected_files() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let facade = root.join("AppIcons.kt");
-        fs::write(&facade, "R.drawable.ic_home; R.drawable.ic_search").unwrap();
+        let icon = root.join("OutlinedHome.kt");
+        fs::write(&icon, "R.drawable.ic_home; R.drawable.ic_search").unwrap();
         fs::write(
             root.join("menu.xml"),
             "<item android:icon=\"@drawable/ic_search\" />",
@@ -160,7 +160,12 @@ mod tests {
         .unwrap();
         let names = vec![root.join("ic_home.xml"), root.join("ic_search.xml")];
         assert_eq!(
-            unreferenced_drawables(root, names, Some((&facade, "val Home: ImageVector"))).unwrap(),
+            unreferenced_drawables(
+                root,
+                names,
+                &[(icon, "val OutlinedHome: ImageVector".into())]
+            )
+            .unwrap(),
             [root.join("ic_home.xml")]
         );
     }
