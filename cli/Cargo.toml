@@ -1,6 +1,6 @@
 [package]
 name = "iconwire"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 description = "Import and migrate Material Symbols in Flutter and Jetpack Compose projects"
 license = "MIT"

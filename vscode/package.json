@@ -2,7 +2,7 @@
   "name": "iconwire",
   "displayName": "IconWire",
   "description": "Browse, insert, and migrate Material Symbols in Flutter and Jetpack Compose.",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "publisher": "iconwire",
   "license": "MIT",
   "repository": {

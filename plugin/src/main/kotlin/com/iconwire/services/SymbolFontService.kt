@@ -61,7 +61,7 @@ class SymbolFontService {
         if (!dest.exists() || refresh) {
             val bytes = HttpSupport.getBytes(
                 "$GITHUB_RAW/$CODEPOINTS_FILE",
-                mapOf("User-Agent" to "iconwire-plugin/0.1.0"),
+                mapOf("User-Agent" to "iconwire-plugin/0.0.1"),
             )
             if (bytes != null) {
                 dest.writeBytes(bytes)
@@ -124,7 +124,7 @@ class SymbolFontService {
         val url = "$GITHUB_RAW/$encoded"
         try {
             dest.parentFile?.mkdirs()
-            val bytes = HttpSupport.getBytes(url, mapOf("User-Agent" to "iconwire-plugin/0.1.0"))
+            val bytes = HttpSupport.getBytes(url, mapOf("User-Agent" to "iconwire-plugin/0.0.1"))
             if (bytes != null) {
                 dest.writeBytes(bytes)
             }
