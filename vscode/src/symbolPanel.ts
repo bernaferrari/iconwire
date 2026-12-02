@@ -433,7 +433,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   <div id="progress" class="progress" hidden></div>
   <header class="toolbar">
     <div class="search">
-      <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.02 10.73a5 5 0 1 1 .7-.7l3.63 3.62-.7.7-3.63-3.62ZM6.5 10.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>
+      <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.25"/><path d="m10 10 4 4"/></svg>
       <input id="search" aria-label="Search symbols" type="search" placeholder="Search symbols" spellcheck="false" autocomplete="off" />
       <button id="clear" class="icon-button" type="button" aria-label="Clear search" title="Clear search" hidden>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 8.7 3.65 3.65.7-.7L8.7 8l3.65-3.65-.7-.7L8 7.3 4.35 3.65l-.7.7L7.3 8l-3.65 3.65.7.7L8 8.7Z"/></svg>
