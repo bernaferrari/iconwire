@@ -38,7 +38,7 @@ impl Default for Config {
             module: None,
             package: None,
             drawable_dir: None,
-            icons_dir: Some("src/main/kotlin/ui/icons".into()),
+            icons_dir: None,
             default_style: IconStyle::Outlined,
             default_size: 24,
             naming_template: "ic_{name}_{style}_{size}".into(),
@@ -207,6 +207,16 @@ mod tests {
         let config = Config::for_test(Some(":app"), Some("src/main/kotlin/ui/icons"));
         let path = config.resolve_icons_dir(Path::new("/project"));
         assert_eq!(path, Path::new("/project/app/src/main/kotlin/ui/icons"));
+    }
+
+    #[test]
+    fn icons_dir_defaults_to_the_detected_kotlin_root() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("app/src/main/kotlin")).unwrap();
+        assert_eq!(
+            Config::default().resolve_icons_dir(dir.path()),
+            dir.path().join("app/src/main/kotlin/ui/icons")
+        );
     }
 
     #[test]

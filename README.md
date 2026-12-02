@@ -19,7 +19,7 @@ Browse 4,300+ Material Symbols, drop them into Flutter or Compose as code you ow
 | Project | Use IconWire in | Generate |
 | --- | --- | --- |
 | Flutter | VS Code or the CLI | One Dart file per icon, with the outline extracted from the Material Symbols font as a `const` vector, painted by a small `SymbolIcon` widget |
-| Jetpack Compose and Compose Multiplatform | VS Code, Android Studio, or the CLI | Local Kotlin `ImageVector` properties, Android drawable XML, or references to the `compose-icons` library |
+| Jetpack Compose and Compose Multiplatform | VS Code, Android Studio, or the CLI | One Kotlin file per icon: a local `ImageVector`, an Android drawable XML, or a reference to the `compose-icons` library |
 
 <p align="center">
   <img src="vscode/images/symbol-browser.png" alt="The IconWire symbol browser in VS Code, dark and light themes: icons labelled with readable names, search matches highlighted, and a details panel with Insert Icon." width="760">
@@ -54,6 +54,26 @@ const homeIcon = SymbolIcon(home);
 ```
 
 Each icon is a self-contained vector extracted from the font. IconWire adds no font assets, no `pubspec.yaml` entries, and no package dependencies. You can choose the file layout, filename casing, and constant casing in [Flutter settings](docs/flutter.md#choose-a-file-layout-and-casing).
+
+## Add an icon to Compose
+
+In VS Code or Android Studio, open a Kotlin file, pick an icon in the IconWire panel, and insert it. IconWire writes the icon's file the first time and adds the import. From the CLI, run this at your Gradle project root:
+
+```sh
+iconwire import settings --dry-run
+# Apply after reviewing the preview and checking that Git is clean.
+iconwire import settings --auto-yes
+```
+
+IconWire writes `app/src/main/kotlin/ui/icons/OutlinedSettings.kt`, which holds the icon as a Compose `ImageVector`. Import and use it like any other declaration:
+
+```kotlin
+import com.example.ui.icons.OutlinedSettings
+
+Icon(OutlinedSettings, contentDescription = "Settings")
+```
+
+The name says which variant you get: `OutlinedSettings`, `Settings` (filled), `RoundedSettings`, `SharpFilledSettings`. To pick another module or folder, or to switch to Android XML or `compose-icons` later, see the [Compose guide](docs/compose.md).
 
 ## Migrate existing icons
 

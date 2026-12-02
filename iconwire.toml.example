@@ -5,7 +5,7 @@ module = ":app"
 
 # Paths: module-relative when `module` is set, otherwise project-relative
 drawable_dir = "src/main/res/drawable"
-icons_dir = "src/main/kotlin/ui/icons"   # one generated Kotlin file per icon
+icons_dir = "src/main/kotlin/ui/icons"   # one generated Kotlin file per icon (default)
 font_dir = "src/main/res/font"
 
 default_style = "outlined"   # outlined | rounded | sharp

@@ -14,7 +14,7 @@
 
 - The [`iconwire` CLI](https://github.com/bernaferrari/iconwire#install) on your `PATH` (or set `iconwire.cliPath`).
 - **Flutter:** a Flutter SDK with Dart 3.11 or later, and `dart` on the extension host's `PATH`.
-- **Compose:** an `iconwire.toml` at your Gradle project root (copy [`iconwire.toml.example`](https://github.com/bernaferrari/iconwire/blob/main/iconwire.toml.example) and set the target module and source paths).
+- **Compose:** nothing extra. To choose the module or icons folder, add an `iconwire.toml` at your Gradle project root (copy [`iconwire.toml.example`](https://github.com/bernaferrari/iconwire/blob/main/iconwire.toml.example)).
 - Git. IconWire only changes project files when the worktree is clean, so every change is easy to review and undo.
 
 ## Getting started
