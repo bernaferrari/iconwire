@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import { IconWireCli } from "./cli";
 import { insertCode, popularIcons } from "./config";
 import { BrowserState, ProjectConfig, SymbolEntry } from "./types";
-import { rankIcons } from "./iconSearch";
+import { matchRanges, rankIcons } from "./iconSearch";
 import { describeFlutterSymbol, flutterRoot, insertFlutterSymbol } from "./flutter";
 import { isGitSafetyFailure } from "./safety";
 
@@ -52,6 +52,10 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       void this.handleMessage(message);
     });
     webviewView.webview.html = this.renderHtml(webviewView.webview, fontDir);
+    const configListener = vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("iconwire.showNames")) this.post({ type: "names", value: this.showNames() });
+    });
+    webviewView.onDidDispose(() => configListener.dispose());
 
 
   }
@@ -125,7 +129,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       if (!refresh && !this.filtersChanged) { this.applyEditorDefaults(config); }
     }
 
-    this.post({ type: "defaults", ...this.state });
+    this.post({ type: "defaults", ...this.state, showNames: this.showNames() });
     if (index?.icons?.length) {
       this.index = index.icons;
       this.updateResults();
@@ -183,6 +187,11 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         break;
       case "importInsert":
         await this.insertAtCursor(true);
+        break;
+      case "showNames":
+        await vscode.workspace
+          .getConfiguration("iconwire")
+          .update("showNames", Boolean(message.value), vscode.ConfigurationTarget.Global);
         break;
       case "refresh":
         await this.bootstrap(true);
@@ -249,7 +258,12 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  private showNames(): boolean {
+    return vscode.workspace.getConfiguration("iconwire").get<boolean>("showNames", true);
+  }
+
   private postIcons(icons: SymbolEntry[]): void {
+    const query = this.state.query.trim();
     const popular = this.state.query.trim() ? new Set<string>() : new Set(popularIcons());
     let popularCount = 0;
     while (popularCount < icons.length && popular.has(icons[popularCount].name)) popularCount++;
@@ -262,6 +276,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         codepoint: icon.codepoint,
         glyph: codepointToChar(icon.codepoint),
         displayName: icon.name.replace(/_/g, " "),
+        ...(query ? { matches: matchRanges(icon.name, query) } : {}),
       })),
     });
   }
@@ -472,6 +487,14 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         </select>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.7 3.65 6.35l.7-.7L8 9.29l3.65-3.64.7.7L8 10.71Z"/></svg>
       </label>
+      <div id="view" class="segmented view-switch" role="radiogroup" aria-label="Layout">
+        <button type="button" role="radio" data-names="true" aria-checked="true" aria-label="Icons with names" title="Icons with names">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h4v4H2V2Zm1 1v2h2V3H3Zm7-1h4v4h-4V2Zm1 1v2h2V3h-2ZM2 7.5h4v1H2v-1Zm8 0h4v1h-4v-1ZM2 10h4v4H2v-4Zm1 1v2h2v-2H3Zm7-1h4v4h-4v-4Zm1 1v2h2v-2h-2Z"/></svg>
+        </button>
+        <button type="button" role="radio" data-names="false" aria-checked="false" aria-label="Icons only" title="Icons only">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h3v3H2V2Zm4.5 0h3v3h-3V2ZM11 2h3v3h-3V2ZM2 6.5h3v3H2v-3Zm4.5 0h3v3h-3v-3Zm4.5 0h3v3h-3v-3ZM2 11h3v3H2v-3Zm4.5 0h3v3h-3v-3Zm4.5 0h3v3h-3v-3Z"/></svg>
+        </button>
+      </div>
     </div>
   </header>
   <div class="results-pane">
@@ -482,6 +505,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.02 10.73a5 5 0 1 1 .7-.7l3.63 3.62-.7.7-3.63-3.62ZM6.5 10.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>
       <p id="emptyTitle" class="empty-title"></p>
       <p id="emptyBody" class="empty-body"></p>
+      <div id="suggestions" class="suggestions" hidden></div>
       <button id="emptyAction" class="button secondary" type="button" hidden>Refresh symbol index</button>
     </div>
   </main>

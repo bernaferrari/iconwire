@@ -1,5 +1,6 @@
 package com.iconwire.util
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -23,5 +24,16 @@ class IconSearchTest {
         assertTrue(IconSearch.fuzzyMatch("search", "serach"))
         assertTrue(IconSearch.fuzzyMatch("delete", "tras"))
         assertFalse(IconSearch.fuzzyMatch("settings", "totally unrelated"))
+    }
+
+    @Test
+    fun dropsLooseMatchesWhenRealMatchesExist() {
+        assertEquals(listOf("home", "add_home"), IconSearch.rankAll(listOf("thermometer", "home", "add_home"), "home") { it })
+    }
+
+    @Test
+    fun oneLetterSlipOutranksScatteredSubsequence() {
+        assertEquals("search", IconSearch.rankAll(listOf("nest_wake_on_approach", "search"), "serach") { it }.first())
+        assertEquals("arrow_forward", IconSearch.rankAll(listOf("error", "arrow_forward"), "arrfor") { it }.first())
     }
 }

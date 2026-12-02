@@ -32,6 +32,10 @@
   let popularCount = 0;
   let total = 0;
   let loaded = false;
+  let showNames = true;
+  const viewSwitch = $("view");
+  const suggestions = $("suggestions");
+  const SUGGESTIONS = ["arrow", "person", "settings", "check", "image"];
   let toastTimer;
 
   function injectFontFaces() {
@@ -99,7 +103,43 @@
     glyph.setAttribute("aria-hidden", "true");
     glyph.textContent = icon.glyph || "?";
     card.appendChild(glyph);
+    if (showNames) card.appendChild(nameLabel(icon));
     return card;
+  }
+
+  // The real identifier (e.g. arrow_forward_ios), so naming patterns are easy to learn.
+  // Matched characters are highlighted; line breaks are allowed after each underscore.
+  function nameLabel(icon) {
+    const label = document.createElement("span");
+    label.className = "card-name";
+    label.setAttribute("aria-hidden", "true");
+    let position = 0;
+    for (const [start, end] of icon.matches || []) {
+      appendName(label, icon.name.slice(position, start), false);
+      appendName(label, icon.name.slice(start, end), true);
+      position = end;
+    }
+    appendName(label, icon.name.slice(position), false);
+    return label;
+  }
+
+  function appendName(parent, text, highlighted) {
+    if (!text) return;
+    const target = highlighted ? parent.appendChild(document.createElement("mark")) : parent;
+    for (const part of text.split(/(_)/)) {
+      if (!part) continue;
+      target.appendChild(document.createTextNode(part));
+      if (part === "_") target.appendChild(document.createElement("wbr"));
+    }
+  }
+
+  function applyNames() {
+    document.body.classList.toggle("names", showNames);
+    viewSwitch.querySelectorAll("[role=radio]").forEach((button) => {
+      const checked = (button.dataset.names === "true") === showNames;
+      button.setAttribute("aria-checked", String(checked));
+      button.tabIndex = checked ? 0 : -1;
+    });
   }
 
   function renderIcons() {
@@ -135,7 +175,16 @@
     const showEmpty = loaded && icons.length === 0;
     empty.hidden = !showEmpty;
     if (showEmpty) {
-      showEmptyState("No matching symbols", `Nothing matches “${search.value.trim()}”. Try a broader term like “arrow” or “user”.`, false);
+      showEmptyState("No matching symbols", `Nothing matches “${search.value.trim()}”. Try a shorter or broader term:`, false);
+      suggestions.replaceChildren(...SUGGESTIONS.map((term) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip";
+        chip.textContent = term;
+        chip.addEventListener("click", () => setQuery(term));
+        return chip;
+      }));
+      suggestions.hidden = false;
     }
   }
 
@@ -143,6 +192,7 @@
     $("emptyTitle").textContent = title;
     $("emptyBody").textContent = body;
     $("emptyAction").hidden = !withAction;
+    suggestions.hidden = true;
     empty.hidden = false;
   }
 
@@ -278,13 +328,37 @@
     }
   });
 
-  function resetSearch() {
-    search.value = "";
-    clear.hidden = true;
+  function setQuery(value) {
+    search.value = value;
+    clear.hidden = !value;
     results.scrollTop = 0;
-    vscode.postMessage({ type: "search", query: "" });
+    vscode.postMessage({ type: "search", query: value });
     search.focus();
   }
+
+  function resetSearch() {
+    setQuery("");
+  }
+
+  function setShowNames(value) {
+    if (value === showNames) return;
+    showNames = value;
+    applyNames();
+    renderIcons();
+    vscode.postMessage({ type: "showNames", value });
+  }
+
+  viewSwitch.addEventListener("click", (event) => {
+    const button = event.target.closest("[role=radio]");
+    if (button) setShowNames(button.dataset.names === "true");
+  });
+
+  viewSwitch.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    setShowNames(!showNames);
+    viewSwitch.querySelector('[aria-checked="true"]').focus();
+  });
 
   clear.addEventListener("click", resetSearch);
 
@@ -354,7 +428,16 @@
         currentSize = message.size;
         search.value = message.query || "";
         clear.hidden = !search.value;
+        if (typeof message.showNames === "boolean") showNames = message.showNames;
+        applyNames();
         applyAppearance();
+        break;
+      case "names":
+        if (message.value !== showNames) {
+          showNames = message.value;
+          applyNames();
+          renderIcons();
+        }
         break;
       case "icons":
         loaded = true;
@@ -362,6 +445,7 @@
         icons = message.icons || [];
         popularCount = message.popularCount || 0;
         total = message.total || icons.length;
+        search.placeholder = `Search ${total.toLocaleString()} symbols`;
         renderIcons();
         break;
       case "clearPreview":
@@ -399,13 +483,14 @@
             showToast(message.message || "");
             break;
           default:
-            summary.textContent = popularCount > 0 ? "" : message.message || "";
+            summary.textContent = popularCount > 0 || icons.length === 0 ? "" : message.message || "";
             summary.hidden = !summary.textContent;
         }
         break;
     }
   });
 
+  applyNames();
   injectFontFaces();
   applyAppearance();
   vscode.postMessage({ type: "ready" });

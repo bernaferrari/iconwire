@@ -65,11 +65,7 @@ class IconIndexService {
         val q = query.trim().lowercase()
         val all = getIndex().icons
         if (q.isEmpty()) return browseInitial()
-        return all
-            .mapNotNull { icon -> IconSearch.score(icon.name, q)?.let { score -> icon to score } }
-            .sortedWith(compareByDescending<Pair<SymbolEntry, Int>> { it.second }.thenBy { it.first.name })
-            .map { it.first }
-            .take(limit)
+        return IconSearch.rankAll(all, q) { it.name }.take(limit)
     }
 
     private fun parseCodepointsFile(file: File): SymbolIndex {

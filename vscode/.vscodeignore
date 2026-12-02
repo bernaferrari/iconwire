@@ -8,3 +8,4 @@ tsconfig.json
 node_modules/**
 out/**/*.test.js
 **/*.vsix
+images/**

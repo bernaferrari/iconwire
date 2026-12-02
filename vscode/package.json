@@ -132,6 +132,11 @@
           "minimum": 20,
           "maximum": 48
         },
+        "iconwire.showNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show each symbol's name under its icon in the Material Symbols browser."
+        },
         "iconwire.preferFilled": {
           "type": "boolean",
           "default": false
@@ -170,7 +175,7 @@
     "watch": "tsc -watch -p ./",
     "vscode:prepublish": "npm run compile",
     "test": "tsc -p ./ && node --test out/*.test.js",
-    "package": "npx --yes @vscode/vsce@4.1.1 package --no-dependencies",
+    "package": "npx --yes @vscode/vsce@4.1.1 package --no-dependencies --baseContentUrl https://github.com/bernaferrari/iconwire/blob/HEAD/vscode/ --baseImagesUrl https://github.com/bernaferrari/iconwire/raw/HEAD/vscode/",
     "lint": "tsc -p ./ --noEmit"
   },
   "devDependencies": {

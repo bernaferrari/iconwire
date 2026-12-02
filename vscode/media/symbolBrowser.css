@@ -197,6 +197,9 @@ button { font: inherit; color: inherit; }
   color: var(--vscode-inputOption-activeForeground, var(--fg));
 }
 
+.view-switch { flex: none; margin-left: auto; }
+.view-switch button { display: grid; place-items: center; flex: none; width: 26px; padding: 0; }
+
 .chip .fill-on { display: none; }
 .chip[aria-pressed="true"] .fill-on { display: block; }
 .chip[aria-pressed="true"] .fill-off { display: none; }
@@ -277,6 +280,8 @@ button { font: inherit; color: inherit; }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
+  gap: 2px;
+  padding: 0 8px 12px;
 }
 
 .section {
@@ -284,7 +289,7 @@ button { font: inherit; color: inherit; }
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 10px var(--panel-inset) 6px;
+  padding: 10px calc(var(--panel-inset) - 8px) 6px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -309,6 +314,51 @@ button { font: inherit; color: inherit; }
 }
 
 .card .g { font-size: 24px; }
+
+/* Off-screen tiles skip layout and paint, so the full catalog stays fast while scroll height stays exact. */
+.card { content-visibility: auto; contain-intrinsic-size: auto var(--tile); }
+
+/* ---------- Named tiles ---------- */
+
+body.names { --tile: 76px; }
+
+body.names .card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  aspect-ratio: auto;
+  padding: 12px 4px 8px;
+  contain-intrinsic-size: auto 86px;
+}
+
+body.names .card .g { font-size: 28px; }
+
+.card-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  width: 100%;
+  height: 28px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.card:hover .card-name { color: var(--fg); }
+.card.selected .card-name { color: inherit; }
+
+.card-name mark {
+  background: transparent;
+  color: var(--vscode-list-highlightForeground, var(--focus));
+  font-weight: 600;
+}
+
+.card.selected .card-name mark { color: var(--vscode-list-focusHighlightForeground, var(--vscode-list-highlightForeground, inherit)); }
 
 @media (hover: hover) {
   .card:hover { background: var(--vscode-list-hoverBackground, var(--subtle)); }
@@ -338,6 +388,14 @@ button { font: inherit; color: inherit; }
 .empty-title { font-weight: 600; }
 .empty-body { color: var(--muted); font-size: 12px; line-height: 1.45; }
 .empty .button { margin-top: 10px; }
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
 
 /* ---------- Details sheet ---------- */
 
@@ -473,6 +531,7 @@ button { font: inherit; color: inherit; }
 /* Wider panels (e.g. moved to the secondary sidebar or bottom panel): roomier tiles */
 @media (min-width: 520px) {
   :root { --tile: 52px; }
+  body.names { --tile: 92px; }
   .card .g { font-size: 26px; }
 }
 
