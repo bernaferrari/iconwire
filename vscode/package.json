@@ -24,6 +24,10 @@
     "migration"
   ],
   "icon": "media/iconwire.png",
+  "galleryBanner": {
+    "color": "#0b0c0e",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
