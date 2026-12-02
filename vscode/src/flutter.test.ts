@@ -16,7 +16,7 @@ async function runInsert(requiresSetup: boolean, dirty = false, gitBlock = false
   const edits: { start: number; end: number; text: string }[] = [];
   const calls: string[][] = [];
   const source = "Icon(null)";
-  const snippet = "SymbolIcon(home)";
+  const snippet = "HomeIcon()";
   const importText = "import 'iconwire/home.dart';\n\n";
   const document = {
     uri: { fsPath: "/project/lib/main.dart", scheme: "file" },

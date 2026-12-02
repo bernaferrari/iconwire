@@ -24,7 +24,8 @@ const widgetClass = 'SymbolIcon';
 const dataClass = 'SymbolIconData';
 // The Rust CLI replaces this with the outline extracted from the font.
 const pathPlaceholder = '<iconwire:path>';
-// SymbolIcon accepts these Icon arguments; any other one blocks a migration.
+// Generated icon widgets accept these Icon arguments; any other one blocks a
+// migration.
 const supportedIconArguments = {
   'key',
   'size',
@@ -92,7 +93,6 @@ class FlutterProject {
   final Map<String, Object?> request;
   final FileLayout fileLayout;
   final NameCase fileCase;
-  final NameCase constantCase;
   final Map<String, Icon> icons = {};
   final Map<String, ResolvedUnitResult> units = {};
   final Map<String, ResolvedUnitResult> generatedConsumers = {};
@@ -101,11 +101,7 @@ class FlutterProject {
   final directoryEntries = <String, Future<Map<String, String>>>{};
 
   FlutterProject(this.root, this.package, this.request, this.fileLayout)
-    : fileCase = NameCase.fromRequest(request['file_case'], NameCase.snakeCase),
-      constantCase = NameCase.fromRequest(
-        request['constant_case'],
-        NameCase.camelCase,
-      );
+    : fileCase = NameCase.fromRequest(request['file_case'], NameCase.snakeCase);
 
   static Future<FlutterProject> open(Map<String, Object?> request) async {
     final root = await Directory(
@@ -147,7 +143,6 @@ class FlutterProject {
         'icons_directory': iconDirectory,
         'file_layout': request['file_layout'] ?? 'compact',
         'file_case': request['file_case'] ?? 'snake_case',
-        'constant_case': request['constant_case'] ?? 'camel_case',
         'files': files..sort(),
       };
     }
@@ -347,8 +342,9 @@ class FlutterProject {
     return result;
   }
 
-  /// Migrated references hold SymbolIconData, which Flutter's Icon cannot
-  /// paint, so every `Icon(x)` that now receives one becomes `SymbolIcon(x)`.
+  /// Icons kept in variables become `HomeIcon.data`, which Flutter's Icon
+  /// cannot paint, so every `Icon(x)` that now receives one becomes
+  /// `SymbolIcon(x)`.
   Future<void> useSymbolIconWidgets(
     Map<String, String> projected,
     Map<String, String> generated,
@@ -507,8 +503,7 @@ class FlutterProject {
       throw FormatException(
         'Migrating would break code that uses these icons as IconData '
         'outside Icon(...):\n${broken.take(20).join('\n')}\n'
-        'Change those usages to SymbolIcon by hand, or limit the migration '
-        'with --only.',
+        'Change those usages by hand, or limit the migration with --only.',
       );
     }
   }
@@ -606,7 +601,8 @@ class FlutterProject {
           'The icon uses font variations. Keep the variable font for this usage.';
     } else if (unsupportedIconArguments(reference.expression) case final names
         when names.isNotEmpty) {
-      skipped = 'SymbolIcon has no ${names.join(', ')} argument.';
+      skipped =
+          'The generated icon widget has no ${names.join(', ')} argument.';
     } else if (!units.containsKey(owner)) {
       skipped = 'The owning Dart library is outside the migration scope.';
     } else if ((icon == null || (exact == null && override == null)) &&
@@ -621,16 +617,34 @@ class FlutterProject {
         skipped == null &&
         icon != null) {
       addIcon(icon);
-      replacement = referenceFor(
+      final widget = referenceFor(
         owner,
         icon.symbol,
         await iconOutput(icon.symbol),
       );
-      (edits[unit.path] ??= []).add((
-        start: reference.expression.offset,
-        end: reference.expression.end,
-        replacement: replacement,
-      ));
+      if (directIconCall(reference.expression) case final call?) {
+        // `Icon(Icons.home, size: 20)` becomes `HomeIcon(size: 20)`.
+        final arguments = call.argumentList.arguments;
+        final index = arguments.indexOf(reference.expression);
+        final rest = index + 1 < arguments.length
+            ? arguments[index + 1].offset
+            : call.argumentList.rightParenthesis.offset;
+        final start = call.constructorName.type.offset;
+        replacement = '$widget(${unit.content.substring(rest, call.end)}';
+        (edits[unit.path] ??= []).add((
+          start: start,
+          end: rest,
+          replacement: '$widget(',
+        ));
+      } else {
+        // Icons kept in variables or collections keep their outline as data.
+        replacement = '$widget.data';
+        (edits[unit.path] ??= []).add((
+          start: reference.expression.offset,
+          end: reference.expression.end,
+          replacement: replacement,
+        ));
+      }
     }
     return {
       'file': p.relative(unit.path, from: root),
@@ -688,7 +702,7 @@ class FlutterProject {
     final symbol = readSymbol(request);
     final output = await iconOutput(symbol);
     if (request['describe'] == true) {
-      return {'code': '$widgetClass(${output.name})', 'icon_file': output.path};
+      return {'code': '${output.name}()', 'icon_file': output.path};
     }
     final source = request['source'] as String;
     final offset = request['offset'] as int;
@@ -801,7 +815,6 @@ class FlutterProject {
         [owner, if (isPart) original],
         const [],
         fragments,
-        widget: true,
       );
       final directive = binding.directive;
       final edit = directive == null
@@ -813,19 +826,18 @@ class FlutterProject {
         );
       }
       final reference = binding.reference;
-      final dot = reference.indexOf('.');
-      final widget = dot < 0
-          ? widgetClass
-          : '${reference.substring(0, dot)}.$widgetClass';
-      var code = '$widget($reference)';
+      var code = '$reference()';
       final call = selectedIcon;
       if (call != null) {
         final args = call.argumentList;
-        if (args.arguments.whereType<NamedArgument>().any(
-          (arg) => !supportedIconArguments.contains(arg.name.lexeme),
-        )) {
-          throw const FormatException(
-            'This Icon uses arguments SymbolIcon cannot preserve.',
+        final unsupported = [
+          for (final arg in args.arguments.whereType<NamedArgument>())
+            if (!supportedIconArguments.contains(arg.name.lexeme))
+              arg.name.lexeme,
+        ];
+        if (unsupported.isNotEmpty) {
+          throw FormatException(
+            '${output.name} has no ${unsupported.join(', ')} argument.',
           );
         }
         final argument = args.arguments.whereType<Expression>().firstOrNull;
@@ -838,14 +850,21 @@ class FlutterProject {
             'Select the entire icon argument to replace this expression.',
           );
         }
-        final start = argument?.offset ?? args.leftParenthesis.end;
-        final end = argument?.end ?? start;
+        // `Icon(null, size: 32)` becomes `DeleteIcon(size: 32)`.
+        final next = argument == null
+            ? null
+            : args.arguments.indexOf(argument) + 1 < args.arguments.length
+            ? args.arguments[args.arguments.indexOf(argument) + 1].offset
+            : args.rightParenthesis.offset;
         code =
-            widget +
-            source.substring(call.constructorName.type.end, start) +
             reference +
-            (argument == null && args.arguments.isNotEmpty ? ', ' : '') +
-            source.substring(end, call.end);
+            (argument == null || next == null
+                ? source.substring(call.constructorName.type.end, call.end)
+                : source.substring(
+                        call.constructorName.type.end,
+                        argument.offset,
+                      ) +
+                      source.substring(next, call.end));
       }
       return {
         'code': code,
@@ -874,11 +893,9 @@ class FlutterProject {
     IconOutput output,
     Iterable<CompilationUnit> sources,
     Iterable<String> planned,
-    Iterable<LibraryFragment> fragments, {
-    bool widget = false,
-  }) {
+    Iterable<LibraryFragment> fragments,
+  ) {
     final name = output.name;
-    final runtime = p.join(root, runtimeFile);
     final path = output.path;
     final destination = p.join(root, path);
     final ownerUri = p.toUri(owner);
@@ -899,16 +916,6 @@ class FlutterProject {
         .where((entry) => entry.prefix == null);
     bool occupied(String identifier) =>
         unprefixed.any((entry) => entry.namespace.get2(identifier) != null);
-    // Inserted code also names SymbolIcon, which every icon file exports.
-    bool shadowsWidget(LibraryImport entry) {
-      final element = entry.namespace.get2(widgetClass);
-      return element != null &&
-          !p.equals(
-            element.library?.firstFragment.source.fullName ?? '',
-            runtime,
-          );
-    }
-
     final conflicts = fragments.isEmpty
         ? unit.directives.whereType<ImportDirective>().any(
             (entry) => entry.prefix == null && !importsIcon(entry),
@@ -916,7 +923,6 @@ class FlutterProject {
         : unprefixed.any((entry) {
             final library = entry.importedLibrary;
             return library == null ||
-                (widget && shadowsWidget(entry)) ||
                 (!p.equals(
                       library.firstFragment.source.fullName,
                       destination,
@@ -945,9 +951,7 @@ class FlutterProject {
           directive.configurations.isEmpty) {
         final prefix = directive.prefix?.name;
         if (!declarations.contains(prefix ?? name) &&
-            (prefix != null ||
-                (!conflicts &&
-                    !(widget && declarations.contains(widgetClass))))) {
+            (prefix != null || !conflicts)) {
           return (
             reference: prefix == null ? name : '$prefix.$name',
             directive: null,
@@ -959,9 +963,7 @@ class FlutterProject {
     names.addAll(planned.map((reference) => reference.split('.').first));
     final relative = p.relative(destination, from: p.dirname(owner));
     final target = Uri(pathSegments: p.split(relative));
-    if (!names.contains(name) &&
-        !conflicts &&
-        !(widget && declarations.contains(widgetClass))) {
+    if (!names.contains(name) && !conflicts) {
       return (reference: name, directive: "import '$target';");
     }
     final base =
@@ -1105,7 +1107,7 @@ class FlutterProject {
       );
     }
     final name = contents == null
-        ? dartName(symbol.name, constantCase)
+        ? className(symbol.name)
         : readGeneratedIcon(contents, symbol, path);
     return (path: path, name: name, contents: contents);
   });
@@ -1145,84 +1147,27 @@ Symbol readSymbol(Map<String, Object?> input) {
   );
 }
 
-const reservedNames = {
-  widgetClass,
-  dataClass,
-  'abstract',
-  'as',
-  'assert',
-  'async',
-  'await',
-  'base',
-  'break',
-  'case',
-  'catch',
-  'class',
-  'const',
-  'continue',
-  'covariant',
-  'default',
-  'deferred',
-  'do',
-  'dynamic',
-  'else',
-  'enum',
-  'export',
-  'extends',
-  'extension',
-  'external',
-  'factory',
-  'false',
-  'final',
-  'finally',
-  'for',
-  'get',
-  'hide',
-  'if',
-  'implements',
-  'import',
-  'in',
-  'interface',
-  'is',
-  'late',
-  'library',
-  'mixin',
-  'new',
-  'null',
-  'of',
-  'on',
-  'operator',
-  'part',
-  'required',
-  'return',
-  'sealed',
-  'set',
-  'show',
-  'static',
-  'super',
-  'switch',
-  'sync',
-  'this',
-  'throw',
-  'true',
-  'try',
-  'type',
-  'typedef',
-  'var',
-  'void',
-  'when',
-  'while',
-  'with',
-  'yield',
-};
-
-String dartName(String name, NameCase casing) {
+/// The widget class for a symbol: `arrow_back` → `ArrowBackIcon`.
+String className(String name) {
   final normalized = RegExp(r'^\d').hasMatch(name) ? 'icon_$name' : name;
-  final identifier = casing.format(normalized);
-  return reservedNames.contains(identifier)
-      ? casing.format('${normalized}_icon')
-      : identifier;
+  final base = NameCase.pascalCase.format(normalized);
+  // `image` would clash with Flutter's ImageIcon, so it becomes ImageSymbolIcon.
+  return takenClassNames.contains('${base}Icon')
+      ? '${base}SymbolIcon'
+      : '${base}Icon';
 }
+
+/// Flutter widgets and the IconWire runtime that generated names must avoid.
+const takenClassNames = {
+  widgetClass,
+  'AnimatedIcon',
+  'BackButtonIcon',
+  'CloseButtonIcon',
+  'DrawerButtonIcon',
+  'EndDrawerButtonIcon',
+  'ExpandIcon',
+  'ImageIcon',
+};
 
 String generateIcon(Icon icon, String name, String pathData, String file) {
   final fields = [
@@ -1233,6 +1178,11 @@ String generateIcon(Icon icon, String name, String pathData, String file) {
     icon.font.size,
     icon.mirrored,
   ];
+  final variant = [
+    icon.font.style,
+    if (icon.font.filled) 'filled',
+    if (icon.font.size != 24) '${icon.font.size}dp',
+  ].join(', ');
   final runtime = p.url.relative(runtimeFile, from: p.url.dirname(file));
   return (StringBuffer(header)
         ..writeln('$metadata${jsonEncode(fields)}')
@@ -1240,12 +1190,22 @@ String generateIcon(Icon icon, String name, String pathData, String file) {
         ..writeln('// dart format off')
         ..writeln("import '$runtime';")
         ..writeln()
-        ..writeln("export '$runtime';")
+        ..writeln('/// The `${icon.name}` Material Symbol ($variant).')
+        ..writeln('class $name extends $widgetClass {')
+        ..writeln('  const $name({')
+        ..writeln('    super.key,')
+        ..writeln('    super.size,')
+        ..writeln('    super.color,')
+        ..writeln('    super.semanticLabel,')
+        ..writeln('    super.textDirection,')
+        ..writeln('  }) : super(data);')
         ..writeln()
-        ..writeln('const $dataClass $name = $dataClass(')
-        ..writeln("  '$pathData',")
-        ..write(icon.mirrored ? '  matchTextDirection: true,\n' : '')
-        ..writeln(');'))
+        ..writeln('  /// The outline, for code that stores icons as values.')
+        ..writeln('  static const data = $dataClass(')
+        ..writeln("    '$pathData',")
+        ..write(icon.mirrored ? '    matchTextDirection: true,\n' : '')
+        ..writeln('  );')
+        ..writeln('}'))
       .toString();
 }
 
@@ -1256,23 +1216,27 @@ String readGeneratedIcon(String contents, Symbol expected, String path) {
       lines[1].startsWith(metadata)) {
     final fields = jsonDecode(lines[1].substring(metadata.length));
     final outline = RegExp(
-      "^  '([MLQCZ0-9. -]*)',\$",
+      "^ +'([MLQCZ0-9. -]*)',\$",
       multiLine: true,
     ).firstMatch(contents)?[1];
     if (fields is List &&
         fields.length == 6 &&
         fields[1] is int &&
         outline != null) {
-      final codepoint = fields[1] as int;
       final icon = Icon(
         expected.name,
-        codepoint,
+        fields[1] as int,
         expected.font,
         expected.mirrored,
       );
-      for (final casing in NameCase.values) {
-        final name = dartName(icon.name, casing);
-        if (generateIcon(icon, name, outline, path) == contents) return name;
+      final name = className(icon.name);
+      if (generateIcon(icon, name, outline, path) == contents) return name;
+      if (contents.contains('const $dataClass ')) {
+        throw FormatException(
+          '$path is a SymbolIconData constant from an earlier IconWire. '
+          'Delete it, import the icon again, and change SymbolIcon(x) usages '
+          'to $name().',
+        );
       }
     }
     if (contents.contains('const IconData ')) {
@@ -1382,7 +1346,7 @@ bool hasVariationArguments(Expression expression) {
       );
 }
 
-/// Named arguments of the enclosing `Icon(...)` that SymbolIcon lacks.
+/// Named arguments of the enclosing `Icon(...)` that icon widgets lack.
 List<String> unsupportedIconArguments(Expression expression) {
   AstNode? parent = expression.parent;
   while (parent is Expression) {
@@ -1399,6 +1363,21 @@ List<String> unsupportedIconArguments(Expression expression) {
       if (!supportedIconArguments.contains(argument.name.lexeme))
         argument.name.lexeme,
   ];
+}
+
+/// The `Icon(...)` call whose icon argument is exactly [expression].
+InstanceCreationExpression? directIconCall(Expression expression) {
+  final arguments = expression.parent;
+  final call = arguments?.parent;
+  return arguments is ArgumentList &&
+          call is InstanceCreationExpression &&
+          isFlutterIcon(call) &&
+          identical(
+            arguments.arguments.whereType<Expression>().firstOrNull,
+            expression,
+          )
+      ? call
+      : null;
 }
 
 bool isFlutterIcon(InstanceCreationExpression call) {
@@ -1479,7 +1458,7 @@ void addChange(
   }
 }
 
-/// The shared widget every generated icon file exports.
+/// The shared base class of every generated icon widget.
 const runtimeSource = r'''// Generated by IconWire. Do not edit.
 // Paints Material Symbols outlines that IconWire extracted from the font.
 import 'package:flutter/widgets.dart';
@@ -1527,6 +1506,9 @@ class SymbolIconData {
 }
 
 /// Paints a [SymbolIconData] like [Icon] does, following the [IconTheme].
+///
+/// Every generated icon, such as `HomeIcon`, extends this widget. Use it
+/// directly to paint an icon kept as a value: `SymbolIcon(HomeIcon.data)`.
 class SymbolIcon extends StatelessWidget {
   /// Creates a widget that paints [icon] at [size] in [color].
   const SymbolIcon(

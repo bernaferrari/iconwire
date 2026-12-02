@@ -83,24 +83,26 @@ test -z "$(git status --porcelain)"
 git diff --quiet HEAD -- pubspec.yaml
 test ! -e assets
 grep -q 'matchTextDirection: true' lib/iconwire/rounded_filled_rtl/arrow_back.dart
-grep -q "const SymbolIconData arrowBack = SymbolIconData(" lib/iconwire/rounded_filled_rtl/arrow_back.dart
-grep -q "export '../symbol_icon.dart';" lib/iconwire/rounded_filled_rtl/arrow_back.dart
-grep -q 'children: \[SymbolIcon(home), SymbolIcon(favorite), SymbolIcon(back)\]' lib/main.dart
-grep -q 'const search = search_symbol.search;' lib/alias.dart
+grep -q "class ArrowBackIcon extends SymbolIcon {" lib/iconwire/rounded_filled_rtl/arrow_back.dart
+grep -q "static const data = SymbolIconData(" lib/iconwire/rounded_filled_rtl/arrow_back.dart
+grep -q 'children: \[HomeIcon(), FavoriteIcon(), SymbolIcon(back)\]' lib/main.dart
+grep -q 'const back = ArrowBackIcon.data;' lib/screen_icons.dart
+grep -q 'const search = SearchIcon.data;' lib/alias.dart
 grep -q "import 'iconwire/filled/home.dart';" lib/main.dart
-grep -q "import 'iconwire/search.dart' as search_symbol;" lib/alias.dart
+grep -q "import 'iconwire/symbol_icon.dart';" lib/main.dart
+grep -q "import 'iconwire/search.dart';" lib/alias.dart
 test "$(grep -c 'import ' lib/alias.dart)" -eq 1
 grep -q "const local = Icons.home;" lib/local.dart
 dart format --output=none --set-exit-if-changed lib/iconwire
 
 git add .
 git commit --quiet -m "Migrated icons"
-"$iconwire" flutter import delete --style sharp --size 32 --dry-run --json | python3 -c 'import json,sys; plan=json.load(sys.stdin); assert plan["members"] == ["delete"]; assert "fonts" not in plan; assert [c["path"] for c in plan["changes"]] == ["lib/iconwire/sharp_32dp/delete.dart"], plan'
+"$iconwire" flutter import delete --style sharp --size 32 --dry-run --json | python3 -c 'import json,sys; plan=json.load(sys.stdin); assert plan["members"] == ["DeleteIcon"]; assert "fonts" not in plan; assert [c["path"] for c in plan["changes"]] == ["lib/iconwire/sharp_32dp/delete.dart"], plan'
 test -z "$(git status --porcelain)"
 "$iconwire" flutter import delete --style sharp --size 32 --auto-yes
 git diff --quiet HEAD -- pubspec.yaml
-grep -q 'const SymbolIconData favorite' lib/iconwire/favorite.dart
-grep -Eq "^  'M [0-9. MLQCZ-]+Z',$" lib/iconwire/sharp_32dp/delete.dart
+grep -q 'class FavoriteIcon extends SymbolIcon' lib/iconwire/favorite.dart
+grep -Eq "^    'M [0-9. MLQCZ-]+Z',$" lib/iconwire/sharp_32dp/delete.dart
 mkdir -p lib/screens
 python3 - "$iconwire" <<'PY'
 import json
@@ -118,30 +120,33 @@ def editor(source, file='lib/screens/details.dart', offset=None, name='delete', 
 
 source = 'const value = null;\n'
 plan = json.loads(editor(source).stdout)
-assert plan['code'] == 'SymbolIcon(delete)' and plan['requires_setup'] is False, plan
+assert plan['code'] == 'DeleteIcon()' and plan['requires_setup'] is False, plan
 assert plan['import_text'].strip() == "import '../iconwire/sharp_32dp/delete.dart';", plan
 
 nested = "import 'package:flutter/widgets.dart';\nconst Widget value = Icon(null, size: 32);\n"
 plan = json.loads(editor(nested).stdout)
 updated = nested[:plan['replace_start']] + plan['code'] + nested[plan['replace_end']:]
 updated = updated[:plan['import_offset']] + plan['import_text'] + updated[plan['import_offset']:]
-assert 'const Widget value = SymbolIcon(delete, size: 32);' in updated, updated
+assert 'const Widget value = DeleteIcon(size: 32);' in updated, updated
 Path('lib/screens/nested.dart').write_text(updated)
 
-shadowed = "import '../iconwire/sharp_32dp/delete.dart';\nObject? f(Object delete) => null;\n"
+shadowed = "import '../iconwire/sharp_32dp/delete.dart';\nObject? f(Object DeleteIcon) => null;\n"
 plan = json.loads(editor(shadowed).stdout)
-assert plan['code'] == 'delete_symbol.SymbolIcon(delete_symbol.delete)' and 'as delete_symbol;' in plan['import_text'], plan
+assert plan['code'] == 'delete_symbol.DeleteIcon()' and 'as delete_symbol;' in plan['import_text'], plan
 
-widget_shadowed = 'class SymbolIcon {}\nconst value = null;\n'
-plan = json.loads(editor(widget_shadowed).stdout)
-assert plan['code'] == 'delete_symbol.SymbolIcon(delete_symbol.delete)', plan
+runtime_shadowed = 'class SymbolIcon {}\nconst value = null;\n'
+plan = json.loads(editor(runtime_shadowed).stdout)
+assert plan['code'] == 'DeleteIcon()', plan
+
+dropped = "import 'package:flutter/widgets.dart';\nconst Widget value = Icon(null, size: 32, weight: 300);\n"
+assert 'DeleteIcon has no weight argument.' in editor(dropped).stderr
 
 definitions = Path('lib/screens/definitions.dart')
-definitions.write_text('const delete = 1;\nconst marker = 2;\n')
+definitions.write_text('const DeleteIcon = 1;\nconst marker = 2;\n')
 Path('lib/screens/exports.dart').write_text("export 'definitions.dart';\n")
 collision = "import 'exports.dart';\nconst value = null;\nconst unrelated = marker;\n"
 plan = json.loads(editor(collision).stdout)
-assert plan['code'] == 'delete_symbol.SymbolIcon(delete_symbol.delete)' and 'as delete_symbol;' in plan['import_text'], plan
+assert plan['code'] == 'delete_symbol.DeleteIcon()' and 'as delete_symbol;' in plan['import_text'], plan
 offset = plan['import_offset']
 Path('lib/screens/details.dart').write_text(
     collision[:offset] + plan['import_text'] + collision[offset:].replace('null', plan['code'])
@@ -149,7 +154,7 @@ Path('lib/screens/details.dart').write_text(
 
 filtered = collision.replace("'exports.dart';", "'exports.dart' show marker;")
 plan = json.loads(editor(filtered).stdout)
-assert plan['code'] == 'SymbolIcon(delete)', plan
+assert plan['code'] == 'DeleteIcon()', plan
 
 generated = Path('lib/iconwire/sharp_32dp/delete.dart')
 contents = generated.read_text()
@@ -171,7 +176,7 @@ for layout, expected in {
 }.items():
     config.write_text(f'[flutter]\nfile_layout = "{layout}"\n')
     plan = json.loads(editor(source, name='home', style='outlined', size=24).stdout)
-    assert plan['code'] == 'SymbolIcon(home)' and plan['icon_file'] == expected, plan
+    assert plan['code'] == 'HomeIcon()' and plan['icon_file'] == expected, plan
     assert plan['import_text'].strip() == f"import '../{expected.removeprefix('lib/')}';", plan
     preview = subprocess.check_output(
         [sys.argv[1], 'flutter', 'import', 'home', '--dry-run', '--json'],
@@ -181,12 +186,14 @@ for layout, expected in {
     assert expected in paths, paths
 config.unlink()
 
-config.write_text('[flutter]\nfile_layout = "flat_prefix"\nfile_case = "pascal_case"\nconstant_case = "snake_case"\n')
+config.write_text('[flutter]\nfile_layout = "flat_prefix"\nfile_case = "pascal_case"\n')
 plan = json.loads(editor(source, name='arrow_back', style='outlined', size=24).stdout)
-assert plan['code'] == 'SymbolIcon(arrow_back)' and plan['icon_file'] == 'lib/iconwire/OutlinedArrowBack.dart', plan
-config.write_text('[flutter]\nfile_case = "pascal_case"\nconstant_case = "screaming_snake_case"\n')
+assert plan['code'] == 'ArrowBackIcon()' and plan['icon_file'] == 'lib/iconwire/OutlinedArrowBack.dart', plan
+config.write_text('[flutter]\nfile_case = "pascal_case"\n')
 plan = json.loads(editor(source).stdout)
-assert plan['code'] == 'SymbolIcon(delete)' and plan['icon_file'] == 'lib/iconwire/sharp_32dp/delete.dart', plan
+assert plan['code'] == 'DeleteIcon()' and plan['icon_file'] == 'lib/iconwire/sharp_32dp/delete.dart', plan
+plan = json.loads(editor(source, name='image', style='outlined', size=24).stdout)
+assert plan['code'] == 'ImageSymbolIcon()', plan
 config.unlink()
 PY
 flutter analyze
@@ -203,7 +210,7 @@ const Widget heavy = Icon(Icons.star, weight: 300);
 DART
 git add lib/typed.dart
 git commit --quiet -m "Typed IconData"
-"$iconwire" flutter migrate --dry-run --only star --json | python3 -c 'import json,sys; refs=json.load(sys.stdin)["usages"]; assert [x.get("skipped") for x in refs if x["name"]=="star"] == ["SymbolIcon has no weight argument."], refs'
+"$iconwire" flutter migrate --dry-run --only star --json | python3 -c 'import json,sys; refs=json.load(sys.stdin)["usages"]; assert [x.get("skipped") for x in refs if x["name"]=="star"] == ["The generated icon widget has no weight argument."], refs'
 if "$iconwire" flutter migrate --dry-run --only add > "$scratch/typed.log" 2>&1; then
     cat "$scratch/typed.log"
     exit 1
@@ -233,14 +240,14 @@ void main() {
                 height: 48,
                 child: IconTheme(
                   data: IconThemeData(applyTextScaling: scaling),
-                  child: const SymbolIcon(home, size: 24),
+                  child: const HomeIcon(size: 24),
                 ),
               ),
             ),
           ),
         ),
       );
-      final widget = find.byType(SymbolIcon);
+      final widget = find.byType(HomeIcon);
       final paint = find.descendant(of: widget, matching: find.byType(CustomPaint));
       expect(tester.getSize(paint), Size.square(scaling ? 36 : 24));
       expect(tester.getCenter(paint), tester.getCenter(widget));

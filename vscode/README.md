@@ -59,15 +59,15 @@ Both actions are also in the editor's right-click menu, using whichever icon is 
 
 ## Inserting icons
 
-**Flutter.** **Insert Icon** writes one Dart file per icon under `lib/iconwire/`, holding a `const SymbolIconData` vector extracted from the Material Symbols font, and adds a relative import to your Dart source. For example, from a file directly under `lib/`, an outlined Home icon is inserted as:
+**Flutter.** **Insert Icon** writes one Dart file per icon under `lib/iconwire/`, holding an icon widget drawn from the Material Symbols outline, and adds a relative import to your Dart source. For example, from a file directly under `lib/`, an outlined Home icon is inserted as:
 
 ```dart
 import 'iconwire/home.dart';
 
-SymbolIcon(home)
+HomeIcon()
 ```
 
-`SymbolIcon` is a small widget that IconWire writes to `lib/iconwire/symbol_icon.dart` and every icon file exports. It follows `IconTheme` like `Icon` does. IconWire adds no font assets or `pubspec.yaml` entries. If another import already provides the same name, IconWire adds an import prefix. To change `file_layout`, `file_case`, or `constant_case`, run **IconWire: Open Flutter Settings**, which opens your package's `iconwire.toml`.
+With the caret inside an existing `Icon(...)`, the whole call is replaced and its `size`, `color`, and `semanticLabel` are kept: `Icon(Icons.home, size: 20)` becomes `HomeIcon(size: 20)`. Icon widgets follow `IconTheme` like `Icon` does. IconWire adds no font assets or `pubspec.yaml` entries. If another import already provides the same name, IconWire adds an import prefix. To change `file_layout` or `file_case`, run **IconWire: Open Flutter Settings**, which opens your package's `iconwire.toml`.
 
 **Kotlin / Compose.** The picker shows **Insert Icon** for an existing symbol and **Add and insert** when it needs to generate the symbol first. Each Compose icon is its own Kotlin file in `icons_dir` (by default `src/main/kotlin/ui/icons`), and IconWire adds its import. An outlined Home icon is inserted as:
 

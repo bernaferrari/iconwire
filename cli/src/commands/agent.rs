@@ -164,7 +164,7 @@ fn flutter_manifest(project: &Path) -> Value {
         "tool": {"name": "iconwire", "version": env!("CARGO_PKG_VERSION"), "interface": "agent-json-v1"},
         "project": {"root": root, "kind": "flutter", "icons_directory": project.join("lib/iconwire")},
         "commands": {
-            "inspect_config": command(argv("info", &[]), false, true, "Inspect Flutter package and generated SymbolIconData files"),
+            "inspect_config": command(argv("info", &[]), false, true, "Inspect Flutter package and generated icon widget files"),
             "scan": command(argv("scan", &[]), false, true, "Find resolved Flutter Material Icons and Material Symbols references"),
             "search": command(vec!["iconwire".into(), "search".into(), "<query>".into(), "--json".into()], false, true, "Search Material Symbols"),
             "preview_import": command(argv("import", &["<icon>", "--dry-run"]), false, true, "Preview generated Dart icon files"),
@@ -179,7 +179,7 @@ fn flutter_manifest(project: &Path) -> Value {
             "dry_run_writes_project": false,
             "auto_yes_requires_clean_git": true
         },
-        "output_modes": {"vector": "Material Symbols outlines extracted from the font into const Dart SymbolIconData, painted by SymbolIcon. No font assets or pubspec.yaml changes."}
+        "output_modes": {"vector": "Material Symbols outlines extracted from the font into one Dart widget per icon, such as HomeIcon, which follows IconTheme like Icon. No font assets or pubspec.yaml changes."}
     })
 }
 

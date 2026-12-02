@@ -18,7 +18,6 @@ const flutterDefaults = [
   "[flutter]",
   'file_layout = "compact"',
   'file_case = "snake_case"',
-  'constant_case = "camel_case"',
   "",
 ].join("\n");
 

@@ -28,4 +28,3 @@ ignore_icons = []
 # [flutter]
 # file_layout = "compact" # compact | style_directories | flat_prefix
 # file_case = "snake_case" # snake_case | camel_case | pascal_case | screaming_snake_case
-# constant_case = "camel_case" # snake_case | camel_case | pascal_case | screaming_snake_case

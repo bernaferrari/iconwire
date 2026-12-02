@@ -69,7 +69,6 @@ struct ProjectSettings {
 struct FlutterSettings {
     file_layout: FileLayout,
     file_case: NameCase,
-    constant_case: NameCase,
 }
 
 impl Default for FlutterSettings {
@@ -77,7 +76,6 @@ impl Default for FlutterSettings {
         Self {
             file_layout: FileLayout::default(),
             file_case: NameCase::Snake,
-            constant_case: NameCase::Camel,
         }
     }
 }
@@ -332,7 +330,6 @@ fn invoke(project: &Path, mut request: Value) -> Result<Value> {
     request["project"] = json!(project);
     request["file_layout"] = json!(settings.file_layout);
     request["file_case"] = json!(settings.file_case);
-    request["constant_case"] = json!(settings.constant_case);
     let directory = tool_dir()?;
     let snapshot = analyzer_snapshot(&directory)?;
     let mut child = dart()
