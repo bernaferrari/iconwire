@@ -70,7 +70,7 @@ pub enum FlutterCommand {
     Editor(FlutterOptions),
     /// Find references to Flutter Material Icons and Material Symbols
     Scan(FlutterOptions),
-    /// Add Material Symbols that can be used as const IconData
+    /// Add Material Symbols as const vector SymbolIconData for SymbolIcon
     Import {
         #[arg(required = true)]
         names: Vec<String>,

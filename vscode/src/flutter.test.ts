@@ -16,7 +16,7 @@ async function runInsert(requiresSetup: boolean, dirty = false, gitBlock = false
   const edits: { start: number; end: number; text: string }[] = [];
   const calls: string[][] = [];
   const source = "Icon(null)";
-  const snippet = "home";
+  const snippet = "SymbolIcon(home)";
   const importText = "import 'iconwire/home.dart';\n\n";
   const document = {
     uri: { fsPath: "/project/lib/main.dart", scheme: "file" },
@@ -42,6 +42,7 @@ async function runInsert(requiresSetup: boolean, dirty = false, gitBlock = false
   const warnings: string[] = [];
   const commands: string[] = [];
   const vscode = {
+    Range: class { constructor(readonly start: Position, readonly end: Position) {} },
     window: {
       activeTextEditor: editor,
       withProgress: async (_options: object, task: () => Promise<void>) => task(),
@@ -64,7 +65,7 @@ async function runInsert(requiresSetup: boolean, dirty = false, gitBlock = false
         assert.equal(JSON.parse(input ?? "").offset, start.offset);
         return {
           success: true,
-          stdout: JSON.stringify({ code: snippet, icon_file: "lib/iconwire/home.dart", import_offset: 0, import_text: importText, requires_setup: requiresSetup }),
+          stdout: JSON.stringify({ code: snippet, replace_start: 0, replace_end: source.length, icon_file: "lib/iconwire/home.dart", import_offset: 0, import_text: importText, requires_setup: requiresSetup }),
         };
       }
       if (gitBlock && args.includes("--auto-yes")) {
@@ -97,8 +98,7 @@ test("Flutter Insert Icon adds a new icon to the project and replaces the editor
   assert.ok(calls[1].includes("--dry-run"));
   assert.ok(calls[2].includes("--auto-yes"));
   assert.deepEqual(edits, [
-    { start: 0, end: 0, text: importText },
-    { start: 5, end: 9, text: snippet },
+    { start: 0, end: 10, text: importText + snippet },
   ]);
 });
 
@@ -106,14 +106,51 @@ test("Flutter Insert Icon uses an existing icon with unsaved editor changes", as
   const { result, snippet, calls, edits } = await runInsert(false, true);
   assert.equal(result, snippet);
   assert.equal(calls.length, 1);
-  assert.equal(edits.length, 2);
+  assert.equal(edits.length, 1);
 });
 
 test("Flutter Insert Icon explains blocked setup and opens Source Control on request", async () => {
   const { result, edits, warnings, commands } = await runInsert(true, false, true);
   assert.equal(result, undefined);
   assert.deepEqual(edits, []);
-  assert.match(warnings[0], /generated Dart file and may register a local font/);
+  assert.match(warnings[0], /writes generated Dart files under lib\/iconwire/);
   assert.match(warnings[0], /Commit or stash your changes/);
   assert.deepEqual(commands, ["workbench.view.scm"]);
+});
+
+test("batch import previews every symbol and applies the reviewed batch once", async () => {
+  const calls: string[][] = [];
+  const files = ["lib/iconwire/home.dart", "lib/iconwire/search.dart"];
+  class Cli {
+    constructor(readonly workspaceRoot: string) {}
+    async run(args: string[]) {
+      calls.push(Array.from(args));
+      return { success: true, stdout: JSON.stringify({ changes: files.map((path) => ({ path })) }) };
+    }
+  }
+  const vscode = {
+    workspace: { textDocuments: [] },
+    window: {
+      showInformationMessage: async (_message: string, options?: { detail: string }) => {
+        if (options) assert.equal(options.detail, files.join("\n"));
+        return "Add symbols";
+      },
+    },
+  };
+  const exports: Record<string, unknown> = {};
+  runInNewContext(readFileSync(join(__dirname, "flutter.js"), "utf8"), {
+    exports, require: (name: string) => {
+      if (name === "vscode") return vscode;
+      if (name === "./cli") return { IconWireCli: Cli };
+      if (name === "./codeActions") return {};
+      return require(name);
+    },
+  });
+  const add = exports.addFlutterSymbols;
+  if (typeof add !== "function") throw new Error("Missing Flutter batch action");
+  await add("/project", ["home", "search"], { style: "rounded", filled: true, size: 32 });
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].includes("--dry-run"));
+  assert.deepEqual(calls[1], calls[0].map((arg) => arg === "--dry-run" ? "--auto-yes" : arg));
+  assert.deepEqual(calls[1].slice(1, 9), ["import", "home", "search", "--style", "rounded", "--size", "32", "--filled"]);
 });

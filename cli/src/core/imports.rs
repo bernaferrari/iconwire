@@ -52,62 +52,28 @@ pub fn insert_imports(content: &str, import_line: &str) -> String {
 
 fn remove_stale_material_icon_imports(content: &str) -> String {
     let body = strip_import_lines(&crate::core::scanner::mask_kotlin_non_code(content));
-    let import_re = Regex::new(
-        r"^import\s+androidx\.compose\.material\.icons(?:\.automirrored)?(?:\.(?:filled|outlined|rounded|sharp|twotone))?(?:\.([A-Z][A-Za-z0-9_]*))?$",
-    )
-    .unwrap();
-
+    let import_re = Regex::new(r"^import\s+androidx\.compose\.material\.icons(?:\.[A-Za-z_][A-Za-z0-9_]*)*\.([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?;?$").unwrap();
     content
         .split_inclusive('\n')
         .filter(|line| {
-            let trimmed = line.trim();
-            if !trimmed.starts_with("import androidx.compose.material.icons") {
-                return true;
-            }
-            let Some(cap) = import_re.captures(trimmed) else {
+            let Some(cap) = import_re.captures(line.trim()) else {
                 return true;
             };
-            let symbol = cap.get(1).map(|m| m.as_str()).unwrap_or("");
-            material_icon_symbol_still_used(&body, symbol)
+            let symbol = cap.get(2).unwrap_or_else(|| cap.get(1).unwrap()).as_str();
+            Regex::new(&format!(r"\b{}\b", regex::escape(symbol)))
+                .unwrap()
+                .find_iter(&body)
+                .any(|token| {
+                    let prefix = body[..token.start()].trim_end();
+                    let receiver = prefix.strip_suffix('.').map(str::trim_end);
+                    !receiver.is_some_and(|r| {
+                        r.split(|c: char| !c.is_alphanumeric() && c != '_')
+                            .next_back()
+                            == Some("AppIcons")
+                    })
+                })
         })
         .collect()
-}
-
-fn material_icon_symbol_still_used(body: &str, symbol: &str) -> bool {
-    if symbol.is_empty() || symbol == "Icons" {
-        return material_icons_dot_used(body) || body.contains("androidx.compose.material.icons");
-    }
-
-    if material_icons_symbol_used(body, symbol) {
-        return true;
-    }
-
-    let patterns = [
-        format!(r"Icon\s*\(\s*{symbol}\b"),
-        format!(r"imageVector\s*=\s*{symbol}\b"),
-        format!(r"androidx\.compose\.material\.icons\.(?:automirrored\.)?[a-z]+\.{symbol}\b"),
-    ];
-    patterns.iter().any(|pattern| {
-        Regex::new(pattern)
-            .map(|re| re.is_match(body))
-            .unwrap_or(false)
-    })
-}
-
-fn material_icons_dot_used(body: &str) -> bool {
-    let re = Regex::new(
-        r"\bIcons\.(?:AutoMirrored\.)?(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.",
-    )
-    .unwrap();
-    re.is_match(body)
-}
-
-fn material_icons_symbol_used(body: &str, symbol: &str) -> bool {
-    let re = Regex::new(&format!(
-        r"\bIcons\.(?:AutoMirrored\.)?(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.{symbol}\b"
-    ))
-    .unwrap();
-    re.is_match(body)
 }
 
 fn strip_import_lines(content: &str) -> String {

@@ -209,6 +209,14 @@ export class IconWireCli {
     return this.run(args);
   }
 
+  async composeProject(): Promise<{ resolved_config: ProjectConfig; app_icons_file: string; drawable_dir?: string }> {
+    const result = await this.run(["agent", ...this.projectArgs()]);
+    if (!result.success) throw new Error(result.stderr || "Could not inspect the Compose project.");
+    const project = JSON.parse(result.stdout).project;
+    if (!project?.app_icons_file || !project.resolved_config) throw new Error("Open a Kotlin file in a Compose project.");
+    return project;
+  }
+
   async importIcon(
     symbolName: string,
     style: string,
@@ -217,7 +225,7 @@ export class IconWireCli {
   ): Promise<CliResult> {
     const args = [
       "import",
-      "--auto-yes",
+
       symbolName,
       ...this.projectArgs(),
       "--style",
@@ -228,7 +236,8 @@ export class IconWireCli {
     if (filled) {
       args.push("--filled");
     }
-    return this.run(args);
+    const preview = await this.run([...args, "--dry-run"]);
+    return preview.success ? this.run([...args, "--auto-yes"]) : preview;
   }
 
   async migrate(

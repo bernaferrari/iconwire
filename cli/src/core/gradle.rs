@@ -590,20 +590,40 @@ fn join_lines(lines: &[&str], remove: &[bool]) -> String {
 }
 
 /// Keep dependencies when unsupported or deliberately ignored imports remain.
-pub fn has_legacy_icon_imports(project: &Path, config: &Config) -> Result<bool> {
+pub fn has_legacy_icon_imports(
+    project: &Path,
+    config: &Config,
+    changes: &[crate::core::wiring::FileChange],
+) -> Result<bool> {
     let root = config
         .module
         .as_ref()
         .map(|module| project.join(module_path(module)))
         .unwrap_or_else(|| project.to_path_buf());
+    let projected: std::collections::HashMap<_, _> = changes
+        .iter()
+        .map(|c| (c.path.as_path(), c.new_content.as_str()))
+        .collect();
     for entry in WalkDir::new(root)
         .into_iter()
         .filter_map(|entry| entry.ok())
     {
-        if entry.file_type().is_file() && entry.path().extension().is_some_and(|ext| ext == "kt") {
-            let content = fs::read_to_string(entry.path())?;
-            if crate::core::scanner::mask_kotlin_non_code(&content)
-                .contains("import androidx.compose.material.icons")
+        if entry.file_type().is_file()
+            && matches!(
+                entry.path().extension().and_then(|e| e.to_str()),
+                Some("kt" | "kts" | "java")
+            )
+        {
+            let disk;
+            let content = match projected.get(entry.path()) {
+                Some(text) => *text,
+                None => {
+                    disk = fs::read_to_string(entry.path())?;
+                    &disk
+                }
+            };
+            if crate::core::scanner::mask_kotlin_non_code(content)
+                .contains("androidx.compose.material.icons.")
             {
                 return Ok(true);
             }

@@ -1,6 +1,6 @@
 ---
 name: iconwire
-description: Inspect, import, or migrate Material Symbols with IconWire in Flutter, Jetpack Compose, and Compose Multiplatform. Use for Flutter Icons and standalone Dart IconData files, or for Compose material-icons dependencies, Icons variants, AppIcons.kt, backend switches, and drawable cleanup.
+description: Inspect, import, or migrate Material Symbols with IconWire in Flutter, Jetpack Compose, and Compose Multiplatform. Use for Flutter Icons and standalone Dart vector icon files, or for Compose material-icons dependencies, Icons variants, AppIcons.kt, backend switches, and drawable cleanup.
 ---
 
 # IconWire
@@ -66,7 +66,7 @@ If neither works, stop and ask the user to install or build IconWire. Do not rec
 
 ## Flutter projects
 
-Run `flutter pub get` before a resolved scan. Preview with `iconwire flutter migrate --project <root> --dry-run`. Use `--from icons` for Flutter `Icons.*` or `--from symbols` for `material_symbols_icons` `Symbols.*`, or omit the flag to include both. Review the Dart and font edits and any skipped icons. Apply from a clean Git worktree with `--auto-yes` and the same source flags. Check `iconwire flutter scan --project <root> --json`, run `flutter analyze`, and verify the release build for the target the app ships. Use `flutter import <name>` to generate an individual Dart icon file under `lib/iconwire/`. Use `flutter lint-path` to configure the opt-in Dart analyzer rule.
+Run `flutter pub get` before a resolved scan. Preview with `iconwire flutter migrate --project <root> --dry-run`. Use `--from icons` for Flutter `Icons.*` or `--from symbols` for `material_symbols_icons` `Symbols.*`, or omit the flag to include both. Review the Dart edits and any skipped icons. Migrated `Icon(...)` calls become `SymbolIcon(...)`; the preview fails, listing locations, when a migrated icon is used as `IconData` elsewhere. Apply from a clean Git worktree with `--auto-yes` and the same source flags. Check `iconwire flutter scan --project <root> --json`, run `flutter analyze`, and verify the release build for the target the app ships. Use `flutter import <name>` to generate an individual Dart icon file under `lib/iconwire/`. Use `flutter lint-path` to configure the opt-in Dart analyzer rule.
 
 ## Choose an output mode
 

@@ -66,8 +66,10 @@ async function openIconWireSettings(): Promise<void> {
   if (selected) await vscode.commands.executeCommand(selected.command);
 }
 
-function workspaceRoot(): string | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+export function workspaceRoot(document = vscode.window.activeTextEditor?.document): string | undefined {
+  const folders = vscode.workspace.workspaceFolders;
+  const folder = document && vscode.workspace.getWorkspaceFolder(document.uri);
+  return folder?.uri.fsPath ?? (folders?.length === 1 && (!document || document.uri.scheme !== "file") ? folders[0].uri.fsPath : undefined);
 }
 
 function getCli(): IconWireCli | undefined {
@@ -114,6 +116,10 @@ export function activate(context: vscode.ExtensionContext): void {
   symbolProvider = new SymbolBrowserProvider(
     context.extensionUri,
     getCli,
+    () => {
+      const folder = vscode.workspace.workspaceFolders?.[0];
+      return getCli() ?? (folder && new IconWireCli(folder.uri.fsPath));
+    },
   );
 
   context.subscriptions.push(
@@ -165,25 +171,27 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("iconwire.insertSymbol", async () => {
       if (symbolProvider) {
-        await symbolProvider.insertFromContext(false);
+        await symbolProvider.insertFromContext();
       }
     }),
     vscode.commands.registerCommand("iconwire.importAndInsert", async () => {
       if (symbolProvider) {
-        await symbolProvider.insertFromContext(true);
+        await symbolProvider.insertFromContext();
       }
     }),
     vscode.commands.registerCommand("iconwire.cleanup", () => runCleanup()),
     vscode.commands.registerCommand("iconwire.switchBackend", () => runSwitchBackend()),
-    vscode.commands.registerCommand("iconwire.quickFixMigrate", (composeName: string) => {
-      const cli = getCli();
+    vscode.commands.registerCommand("iconwire.quickFixMigrate", (composeName: string, uri?: vscode.Uri) => {
+      const folder = uri && vscode.workspace.getWorkspaceFolder(uri);
+      const cli = uri ? folder && new IconWireCli(folder.uri.fsPath) : getCli();
       if (!cli) {
         return;
       }
       return runQuickFixMigrate(cli, composeName);
     }),
-    vscode.commands.registerCommand("iconwire.quickFixPreview", (composeName: string) => {
-      const cli = getCli();
+    vscode.commands.registerCommand("iconwire.quickFixPreview", (composeName: string, uri?: vscode.Uri) => {
+      const folder = uri && vscode.workspace.getWorkspaceFolder(uri);
+      const cli = uri ? folder && new IconWireCli(folder.uri.fsPath) : getCli();
       if (!cli) {
         return;
       }
@@ -234,7 +242,8 @@ async function runScan(showSummary = true, document = vscode.window.activeTextEd
     if (showSummary) vscode.window.showWarningMessage("Open a Dart file in a Flutter package to scan its icons.");
     return;
   }
-  const cli = getCli();
+  const scanRoot = workspaceRoot(document);
+  const cli = scanRoot && new IconWireCli(scanRoot);
   if (!cli || !diagnostics) {
     return;
   }

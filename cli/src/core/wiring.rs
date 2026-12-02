@@ -333,7 +333,8 @@ mod tests {
 
     #[test]
     fn vector_mode_preserves_icon_call_and_image_vector_parameter() {
-        let input = r#"Icon(imageVector = Icons.Filled.Home, contentDescription = "Home")"#;
+        let input = r#"import androidx.compose.material.icons.Icons
+Icon(imageVector = Icons.Filled.Home, contentDescription = "Home")"#;
         let engine = engine_for_mode(input, OutputMode::Vector);
         let (output, _) = engine.preview_content(input, None);
         assert!(
@@ -344,7 +345,8 @@ mod tests {
 
     #[test]
     fn xml_mode_switches_named_image_vector_parameter_to_painter() {
-        let input = r#"Icon(imageVector = Icons.Outlined.Search, contentDescription = null)"#;
+        let input = r#"import androidx.compose.material.icons.Icons
+Icon(imageVector = Icons.Outlined.Search, contentDescription = null)"#;
         let engine = engine_for_mode(input, OutputMode::Xml);
         let (output, _) = engine.preview_content(input, None);
         assert!(output.contains("Icon(painter = AppIcons.OutlinedSearch"));
@@ -354,6 +356,7 @@ mod tests {
     #[test]
     fn vector_mode_keeps_filled_and_outlined_variants_distinct() {
         let input = r#"
+import androidx.compose.material.icons.Icons
 Icon(Icons.Filled.Menu, contentDescription = null)
 Icon(Icons.Outlined.Menu, contentDescription = null)
 "#;
@@ -377,7 +380,8 @@ Icon(Favorite, contentDescription = "Favorite")
 
     #[test]
     fn rewrites_icon_wrapper_to_app_icons_composable() {
-        let input = r#"Icon(Icons.Filled.Home, contentDescription = "Home")"#;
+        let input = r#"import androidx.compose.material.icons.Icons
+Icon(Icons.Filled.Home, contentDescription = "Home")"#;
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
         assert!(output.contains("AppIcons.HomeIcon"));
@@ -387,7 +391,7 @@ Icon(Favorite, contentDescription = "Favorite")
 
     #[test]
     fn rewrites_multiline_icon_call() {
-        let input = "Icon(\n    Icons.Outlined.Search,\n    contentDescription = null\n)";
+        let input = "import androidx.compose.material.icons.Icons\nIcon(\n    Icons.Outlined.Search,\n    contentDescription = null\n)";
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
         assert!(output.contains("AppIcons.SearchIcon"));
@@ -408,7 +412,8 @@ Icon(Favorite, contentDescription = "Favorite")
 
     #[test]
     fn preserves_named_content_description() {
-        let input = r#"Icon(Icons.Filled.Home, contentDescription = "Home")"#;
+        let input = r#"import androidx.compose.material.icons.Icons
+Icon(Icons.Filled.Home, contentDescription = "Home")"#;
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
         assert!(output.contains(r#"contentDescription = "Home""#));
@@ -431,7 +436,8 @@ Icon(Icons.Filled.Favorite, contentDescription = "fav")
 
     #[test]
     fn preserves_auto_mirroring_in_replacement() {
-        let input = r#"Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")"#;
+        let input = r#"import androidx.compose.material.icons.Icons
+Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")"#;
         let engine = engine_for(input);
         let (output, _) = engine.preview_content(input, None);
         assert!(output.contains("AppIcons.ArrowBackIcon"));
@@ -443,6 +449,7 @@ Icon(Icons.Filled.Favorite, contentDescription = "fav")
     #[test]
     fn does_not_rewrite_comments_or_string_examples() {
         let input = r#"
+import androidx.compose.material.icons.Icons
 // Icons.Filled.Home
 val example = "Icons.Filled.Home"
 Icon(Icons.Filled.Home, contentDescription = null)

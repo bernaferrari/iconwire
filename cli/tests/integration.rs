@@ -44,7 +44,7 @@ fn dirty_compose_project() -> tempfile::TempDir {
     .expect("gradle");
     fs::write(
         source_dir.join("Screen.kt"),
-        "Icon(Icons.Filled.Home, contentDescription = \"Home\")\n",
+        "import androidx.compose.material.icons.Icons\nIcon(Icons.Filled.Home, contentDescription = \"Home\")\n",
     )
     .expect("source");
     run_git(project, &["init", "--quiet"]);
@@ -612,6 +612,29 @@ fn incremental_library_imports_keep_all_dependencies_and_imports() {
 }
 
 #[test]
+fn ignored_legacy_icon_retains_dependencies_in_preview_and_apply() {
+    let fixture = review_fixture();
+    let root = fixture.path();
+    let config = root.join("iconwire.toml");
+    let mut settings = fs::read_to_string(&config).unwrap();
+    settings.insert_str(0, "ignore_icons = [\"search\"]\n");
+    fs::write(config, settings).unwrap();
+    fs::write(root.join("app/Other.kt"), "import androidx.compose.material.icons.Icons as MaterialIcons\nimport androidx.compose.material.icons.filled.Search\nval other = MaterialIcons.Filled.Search\n").unwrap();
+    review_commit(root);
+    let preview = review_run(root, &["migrate", "--dry-run"], "");
+    let text = String::from_utf8_lossy(&preview.stdout);
+    assert!(
+        text.contains("Would retain deprecated dependencies"),
+        "{text}"
+    );
+    let applied = review_run(root, &["migrate", "--auto-yes"], "");
+    assert!(String::from_utf8_lossy(&applied.stdout).contains("Retained deprecated dependencies"));
+    assert!(fs::read_to_string(root.join("app/build.gradle.kts"))
+        .unwrap()
+        .contains("material-icons-extended"));
+}
+
+#[test]
 fn module_migration_preserves_other_modules_and_orders_imports() {
     let fixture = review_fixture();
     let root = fixture.path();
@@ -684,7 +707,7 @@ val example = "\${Icons.Filled.Home.name}"
 fn partial_approval_preserves_dependencies_and_skipped_assets() {
     let fixture = review_fixture();
     let root = fixture.path();
-    fs::write(root.join("app/Other.kt"), "val x = Icons.Rounded.Search\n").unwrap();
+    fs::write(root.join("app/Other.kt"), "import androidx.compose.material.icons.Icons\nimport androidx.compose.material.icons.rounded.Search\nval x = Icons.Rounded.Search\n").unwrap();
     review_commit(root);
     review_run(root, &["migrate", "--interactive"], "a\ns\n");
     assert!(fs::read_to_string(root.join("app/build.gradle.kts"))

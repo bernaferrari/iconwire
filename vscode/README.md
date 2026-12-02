@@ -2,11 +2,11 @@
 
 **Find any of the 4,300+ Material Symbols, drop it into your Flutter or Compose code, and migrate old `Icons.*` usages — without leaving the editor.**
 
-![The IconWire symbol browser in dark and light themes. Left: the Popular section with Favorite selected and Fill on, showing its AppIcons code and Insert buttons. Right: a search for "arrow" in the Rounded style, with the matching part of each name highlighted and Arrow Forward selected.](images/symbol-browser.png)
+![The IconWire symbol browser in dark and light themes. Left: the Popular section with Favorite selected and Fill on, showing its AppIcons code and Insert Icon action. Right: a search for "arrow" in the Rounded style, with the matching part of each name highlighted and Arrow Forward selected.](images/symbol-browser.png)
 
-- **Browse and search** every Material Symbol in Outlined, Rounded, or Sharp, with Fill and optical size, right in the sidebar. Each icon shows its real name, with the part you searched for highlighted.
+- **Browse and search** every Material Symbol in Outlined, Rounded, or Sharp, with Fill and optical size, right in the sidebar. Tiles show readable names with search matches highlighted. Select a tile to see its exact identifier.
 - **Insert in one click.** IconWire writes the icon reference at your cursor and adds the import for you.
-- **Add icons on demand.** Flutter gets one small `const IconData` file per icon; Compose gets the icon generated in the backend you configured (local Kotlin vectors, Android drawable XML, or `compose-icons`).
+- **Add icons on demand.** Flutter gets one small Dart file per icon, holding the outline extracted from the Material Symbols font; Compose gets the icon generated in the backend you configured (local Kotlin vectors, Android drawable XML, or `compose-icons`).
 - **Migrate safely.** Preview every change in the Output panel before anything is written, and apply only on a clean Git worktree.
 - **Catch stragglers.** Deprecated `Icons.*` usages are flagged as you save, each with a Quick Fix.
 
@@ -42,7 +42,8 @@ Select an icon to open its details: a large preview, its codepoint, and the exac
 | Button | What it does |
 | --- | --- |
 | **Insert Icon** | Inserts the icon at the cursor in the active Dart or Kotlin file. |
-| **Add to project & insert** | *Kotlin only.* Generates the icon in your configured backend, then inserts its reference. |
+| **Add and insert** | Generates a missing Kotlin symbol and inserts it into the active project. |
+| **Add multiple…** | Select Flutter symbols to preview and generate together using the current style, fill, and optical size. |
 
 Both actions are also in the editor's right-click menu, using whichever icon is selected in the browser.
 
@@ -58,17 +59,17 @@ Both actions are also in the editor's right-click menu, using whichever icon is 
 
 ## Inserting icons
 
-**Flutter.** **Insert Icon** writes one `const IconData` file per icon under `lib/iconwire/` and adds a relative import to your Dart source. For example, from a file directly under `lib/`, an outlined Home icon is inserted as:
+**Flutter.** **Insert Icon** writes one Dart file per icon under `lib/iconwire/`, holding a `const SymbolIconData` vector extracted from the Material Symbols font, and adds a relative import to your Dart source. For example, from a file directly under `lib/`, an outlined Home icon is inserted as:
 
 ```dart
 import 'iconwire/home.dart';
 
-Icon(home)
+SymbolIcon(home)
 ```
 
-The first time you use a font variant, IconWire adds a local font entry to `pubspec.yaml`. If another import already provides the same name, IconWire adds an import prefix. To change `file_layout`, `file_case`, or `constant_case`, run **IconWire: Open Flutter Settings**, which opens your package's `iconwire.toml`.
+`SymbolIcon` is a small widget that IconWire writes to `lib/iconwire/symbol_icon.dart` and every icon file exports. It follows `IconTheme` like `Icon` does. IconWire adds no font assets or `pubspec.yaml` entries. If another import already provides the same name, IconWire adds an import prefix. To change `file_layout`, `file_case`, or `constant_case`, run **IconWire: Open Flutter Settings**, which opens your package's `iconwire.toml`.
 
-**Kotlin / Compose.** Use **Insert Icon** for a symbol that's already in your project, or **Add to project & insert** to generate it first. IconWire adds the `AppIcons` import when needed.
+**Kotlin / Compose.** The picker shows **Insert Icon** for an existing symbol and **Add and insert** when it needs to generate the symbol first. IconWire adds the `AppIcons` import when needed.
 
 > Adding a new icon changes project files, so it needs a clean Git worktree. Save your edits and commit or stash them first. If the worktree isn't clean, IconWire offers to open Source Control.
 

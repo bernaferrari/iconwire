@@ -39,12 +39,15 @@ pub struct ScanReport {
 }
 
 struct ImportAlias {
+    property: String,
     style: String,
     auto_mirrored: bool,
 }
 
 pub struct Scanner {
     icons_regex: Regex,
+    receiver_import: Regex,
+    shadowed_receiver: Regex,
     fqn_regex: Regex,
     import_regex: Regex,
     aliased_icon_call_regex: Regex,
@@ -56,13 +59,19 @@ impl Scanner {
     pub fn new() -> Result<Self> {
         Ok(Self {
             icons_regex: Regex::new(
-                r"\b(?:androidx\.compose\.material\.icons\.)?Icons\.(?:(AutoMirrored)\.)?(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)",
+                r"\b(?P<receiver>(?:androidx\.compose\.material\.icons\.Icons|[A-Za-z_][A-Za-z0-9_]*))\.(?:(AutoMirrored)\.)?(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)",
+            )?,
+            receiver_import: Regex::new(
+                r"(?m)^[ \t]*import[ \t]+androidx\.compose\.material\.icons\.(?:Icons(?:[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*))?|\*)[ \t]*;?[ \t]*\r?$",
+            )?,
+            shadowed_receiver: Regex::new(
+                r"\b(?:object|class|typealias|val|var)\s+([A-Za-z_][A-Za-z0-9_]*)|\b([A-Za-z_][A-Za-z0-9_]*)\s*:",
             )?,
             fqn_regex: Regex::new(
                 r"androidx\.compose\.material\.icons\.(?:(automirrored)\.)?(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)",
             )?,
             import_regex: Regex::new(
-                r"import\s+androidx\.compose\.material\.icons\.(?:(automirrored)\.)?(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)",
+                r"(?m)^[ \t]*import[ \t]+androidx\.compose\.material\.icons\.(?:(automirrored)\.)?(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)(?:[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*))?[ \t]*;?[ \t]*\r?$",
             )?,
             aliased_icon_call_regex: Regex::new(r"Icon\s*\(\s*([A-Z][a-zA-Z0-9]*)\s*[,)]")?,
             aliased_reference_regex: Regex::new(
@@ -271,12 +280,21 @@ impl Scanner {
         let mut seen = HashSet::new();
         let searchable = mask_kotlin_non_code(content);
 
+        let aliases = self.parse_import_aliases(&searchable);
         for (style_str, compose_name, match_text, offset, auto_mirrored) in
             self.direct_matches(&searchable)
         {
             if is_import_line(&searchable, offset) {
                 continue;
             }
+            let compose_name = aliases
+                .get(&compose_name)
+                .filter(|alias| {
+                    (alias.style == style_str
+                        || (style_str == "Default" && alias.style == "Filled"))
+                        && alias.auto_mirrored == auto_mirrored
+                })
+                .map_or(compose_name, |alias| alias.property.clone());
             self.push_usage(
                 path,
                 content,
@@ -311,10 +329,15 @@ impl Scanner {
             );
         }
 
-        let aliases = self.parse_import_aliases(&searchable);
         if !aliases.is_empty() {
             for (compose_name, match_text, offset) in self.aliased_matches(&searchable, &aliases) {
                 let alias = aliases.get(&compose_name).expect("alias exists");
+                let (match_text, offset) = if alias.property == compose_name {
+                    (match_text, offset)
+                } else {
+                    let start = match_text.rfind(&compose_name).expect("matched alias");
+                    (compose_name, offset + start)
+                };
                 self.push_usage(
                     path,
                     content,
@@ -322,7 +345,7 @@ impl Scanner {
                     &mut usages,
                     &mut seen,
                     &alias.style,
-                    compose_name,
+                    alias.property.clone(),
                     match_text,
                     offset,
                     alias.auto_mirrored,
@@ -341,19 +364,50 @@ impl Scanner {
     }
 
     fn direct_matches(&self, content: &str) -> Vec<(String, String, String, usize, bool)> {
+        let mut receivers: HashSet<&str> = self
+            .receiver_import
+            .captures_iter(content)
+            .map(|cap| cap.get(1).map_or("Icons", |m| m.as_str()))
+            .collect();
+        // An explicit import wins over a Material star import.
+        for line in content.lines().map(str::trim) {
+            let Some(import) = line.strip_prefix("import ") else {
+                continue;
+            };
+            let mut parts = import.trim_end_matches(';').split_whitespace();
+            let Some(path) = parts.next() else {
+                continue;
+            };
+            if path == "androidx.compose.material.icons.Icons" {
+                continue;
+            }
+            if let Some(name) = parts.nth(1).or_else(|| path.rsplit('.').next()) {
+                receivers.remove(name);
+            }
+        }
+        for cap in self.shadowed_receiver.captures_iter(content) {
+            if let Some(name) = cap.get(1).or_else(|| cap.get(2)) {
+                receivers.remove(name.as_str());
+            }
+        }
         self.icons_regex
             .captures_iter(content)
-            .map(|cap| {
-                let auto_mirrored = cap.get(1).is_some();
-                let style = cap
-                    .get(2)
-                    .map(|m| m.as_str())
-                    .unwrap_or("Default")
-                    .to_string();
-                let name = cap.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
-                let text = cap.get(0).map(|m| m.as_str()).unwrap_or("").to_string();
-                let offset = cap.get(0).map(|m| m.start()).unwrap_or(0);
-                (style, name, text, offset, auto_mirrored)
+            .filter_map(|cap| {
+                let token = cap.get(0)?;
+                let receiver = cap.name("receiver")?.as_str();
+                if content[..token.start()].trim_end().ends_with('.')
+                    || (receiver != "androidx.compose.material.icons.Icons"
+                        && !receivers.contains(receiver))
+                {
+                    return None;
+                }
+                Some((
+                    cap[3].to_owned(),
+                    cap[4].to_owned(),
+                    token.as_str().to_owned(),
+                    token.start(),
+                    cap.get(2).is_some(),
+                ))
             })
             .collect()
     }
@@ -381,12 +435,20 @@ impl Scanner {
             let compose_name = cap.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
             let style = package_style_to_compose(pkg_style);
             aliases.insert(
-                compose_name.clone(),
+                cap.get(4)
+                    .map_or(compose_name.as_str(), |v| v.as_str())
+                    .to_owned(),
                 ImportAlias {
+                    property: compose_name,
                     style,
                     auto_mirrored,
                 },
             );
+        }
+        for cap in self.shadowed_receiver.captures_iter(content) {
+            if let Some(name) = cap.get(1).or_else(|| cap.get(2)) {
+                aliases.remove(name.as_str());
+            }
         }
         aliases
     }
@@ -706,12 +768,22 @@ mod tests {
     fn finds_icons_dot_notation() {
         let scanner = Scanner::new().unwrap();
         let content = r#"
+            import androidx.compose.material.icons.Icons
             Icon(Icons.Filled.Home, contentDescription = null)
             Icon(Icons.Outlined.Search, contentDescription = null)
         "#;
         let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
         assert_eq!(usages.len(), 2);
         assert!(usages.iter().any(|u| u.compose_name == "Home" && u.filled));
+    }
+
+    #[test]
+    fn requires_a_material_receiver_and_recognizes_its_alias() {
+        let scanner = Scanner::new().unwrap();
+        let source = "import androidx.compose.material.icons.Icons as MaterialIcons\nobject Icons { object Filled { const val Home = 1 } }\nval a = Icons.Filled.Home\nval b = MaterialIcons.Filled.Home";
+        let usages = scanner.scan_content(source, &Config::default());
+        assert_eq!(usages.len(), 1);
+        assert_eq!(usages[0].match_text, "MaterialIcons.Filled.Home");
     }
 
     #[test]
@@ -727,7 +799,7 @@ mod tests {
     #[test]
     fn finds_icons_in_multiline_icon_call() {
         let scanner = Scanner::new().unwrap();
-        let content = "Icon(\n    Icons.Outlined.Search,\n    contentDescription = null\n)";
+        let content = "import androidx.compose.material.icons.Icons\nIcon(\n    Icons.Outlined.Search,\n    contentDescription = null\n)";
         let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
         assert_eq!(usages.len(), 1);
         assert_eq!(usages[0].compose_name, "Search");
@@ -738,6 +810,7 @@ mod tests {
     fn finds_aliased_import_usage() {
         let scanner = Scanner::new().unwrap();
         let content = r#"
+            import androidx.compose.material.icons.Icons
             import androidx.compose.material.icons.filled.Home
             @Composable fun Demo() {
                 Icon(Home, contentDescription = null)
@@ -753,6 +826,7 @@ mod tests {
     fn finds_auto_mirrored_icons_and_fqn_aliases() {
         let scanner = Scanner::new().unwrap();
         let content = r#"
+            import androidx.compose.material.icons.Icons
             import androidx.compose.material.icons.automirrored.filled.Send
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
             Icon(Send, contentDescription = null)
@@ -768,6 +842,7 @@ mod tests {
     fn ignores_icons_in_comments_and_literals() {
         let scanner = Scanner::new().unwrap();
         let content = r#"
+            import androidx.compose.material.icons.Icons
             // Icons.Filled.Home
             val example = "Icons.Outlined.Search"
             val docs = """Icons.Rounded.Settings"""
@@ -782,7 +857,7 @@ mod tests {
     #[test]
     fn keeps_distinct_same_icon_usages_on_one_line() {
         let scanner = Scanner::new().unwrap();
-        let content = "Icon(Icons.Filled.Home, null); Icon(Icons.Filled.Home, null)";
+        let content = "import androidx.compose.material.icons.Icons\nIcon(Icons.Filled.Home, null); Icon(Icons.Filled.Home, null)";
         let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
         assert_eq!(usages.len(), 2);
     }

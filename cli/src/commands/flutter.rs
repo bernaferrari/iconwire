@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use tempfile::NamedTempFile;
 
 use crate::cli::{FlutterApply, FlutterCommand, FlutterOptions};
-use crate::core::{assets, fetcher::Fetcher, font, git, symbols};
+use crate::core::{assets, fetcher::Fetcher, font, git, glyph, symbols};
 
 const TOOL_FILES: &[(&str, &str)] = &[
     (
@@ -34,7 +34,8 @@ const TOOL_FILES: &[(&str, &str)] = &[
         include_str!("../../flutter_support/lib/references.dart"),
     ),
 ];
-const FONT_LICENSE: &[u8] = include_bytes!("../../flutter_support/MATERIAL_SYMBOLS_LICENSE");
+/// Marks where the Dart generator expects the extracted outline.
+const PATH_PLACEHOLDER: &str = "<iconwire:path>";
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -187,15 +188,17 @@ fn mutate(apply: FlutterApply, mut request: Value) -> Result<()> {
     let index = font::ensure_codepoints_cached(fetcher.client(), false)?;
     request["codepoints"] = json!(font::parse_codepoints(&index).icons);
     let mut output = invoke(&project, request)?;
+    fill_outlines(&mut output, fetcher.client())?;
     let plan: Plan = serde_json::from_value(output.clone()).context("Invalid Flutter edit plan")?;
     if applying {
-        apply_plan(&project, plan, fetcher.client())?;
+        apply_plan(&project, plan)?;
     }
     output["applied"] = json!(applying);
     for edit in output["changes"].as_array_mut().into_iter().flatten() {
         if let Some(fields) = edit.as_object_mut() {
             fields.remove("before");
             fields.remove("after");
+            fields.remove("glyph");
         }
     }
     if apply.options.json {
@@ -214,12 +217,6 @@ fn mutate(apply: FlutterApply, mut request: Value) -> Result<()> {
                 if applying { "Updated" } else { "Would update" },
                 edit["path"].as_str().unwrap_or_default()
             );
-        }
-        if let Some(license) = output["license"].as_str() {
-            println!("  License {license}");
-        }
-        for asset in output["fonts"].as_array().into_iter().flatten() {
-            println!("  Font {}", asset["path"].as_str().unwrap_or_default());
         }
         print_usages(&output, false);
         if !applying {
@@ -361,8 +358,6 @@ fn invoke(project: &Path, mut request: Value) -> Result<Value> {
 #[derive(Deserialize)]
 struct Plan {
     changes: Vec<TextChange>,
-    #[serde(default)]
-    fonts: Vec<FontAsset>,
 }
 
 #[derive(Deserialize)]
@@ -373,12 +368,50 @@ struct TextChange {
 }
 
 #[derive(Deserialize)]
-struct FontAsset {
-    path: PathBuf,
+struct GlyphSource {
     style: symbols::IconStyle,
     filled: bool,
     size: u32,
-    codepoints: Vec<u32>,
+    codepoint: u32,
+}
+
+/// Replaces the outline placeholder in generated icon files with path data
+/// extracted from the cached Material Symbols variable fonts.
+fn fill_outlines(output: &mut Value, client: &reqwest::blocking::Client) -> Result<()> {
+    let mut fonts: HashMap<symbols::IconStyle, Vec<u8>> = HashMap::new();
+    for change in output["changes"].as_array_mut().into_iter().flatten() {
+        let Some(source) = change.get("glyph").filter(|glyph| !glyph.is_null()) else {
+            continue;
+        };
+        let source: GlyphSource =
+            serde_json::from_value(source.clone()).context("Invalid Flutter glyph request")?;
+        let font = match fonts.entry(source.style) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let path = font::ensure_font_cached(client, source.style, false)?;
+                entry
+                    .insert(fs::read(&path).with_context(|| format!("Reading {}", path.display()))?)
+            }
+        };
+        let outline = glyph::path_data(
+            font,
+            glyph::GlyphRequest {
+                codepoint: source.codepoint,
+                filled: source.filled,
+                optical_size: source.size,
+            },
+        )?;
+        let after = change["after"]
+            .as_str()
+            .context("Generated Flutter icon has no contents")?;
+        ensure!(
+            after.matches(PATH_PLACEHOLDER).count() == 1,
+            "Generated Flutter icon {} has no outline placeholder",
+            change["path"]
+        );
+        change["after"] = json!(after.replace(PATH_PLACEHOLDER, &outline));
+    }
+    Ok(())
 }
 
 struct Change {
@@ -387,37 +420,8 @@ struct Change {
     after: Vec<u8>,
 }
 
-fn apply_plan(project: &Path, plan: Plan, client: &reqwest::blocking::Client) -> Result<()> {
+fn apply_plan(project: &Path, plan: Plan) -> Result<()> {
     let mut changes = Vec::new();
-    let has_fonts = !plan.fonts.is_empty();
-    for font in plan.fonts {
-        let path = checked_path(project, &font.path)?;
-        if let Some(contents) = read_optional(&path)? {
-            check_font(&font, &contents)?;
-        } else {
-            let bytes = load_font(&font, client)?;
-            changes.push(Change {
-                path,
-                before: None,
-                after: bytes,
-            });
-        }
-    }
-    if has_fonts {
-        let path = checked_path(project, Path::new("assets/iconwire/LICENSE.txt"))?;
-        match read_optional(&path)? {
-            None => changes.push(Change {
-                path,
-                before: None,
-                after: FONT_LICENSE.to_vec(),
-            }),
-            Some(bytes) => ensure!(
-                bytes == FONT_LICENSE,
-                "Unexpected license file at {}",
-                path.display()
-            ),
-        }
-    }
     for change in plan.changes {
         changes.push(Change {
             path: checked_path(project, &change.path)?,
@@ -495,59 +499,5 @@ fn persist(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     temporary.write_all(bytes)?;
     temporary.persist(path)?;
-    Ok(())
-}
-
-fn load_font(font: &FontAsset, client: &reqwest::blocking::Client) -> Result<Vec<u8>> {
-    let cache = font::cache_dir()?
-        .join("flutter-static")
-        .join(font.path.file_name().context("Missing font name")?);
-    if let Some(bytes) = read_optional(&cache)? {
-        if check_font(font, &bytes).is_ok() {
-            return Ok(bytes);
-        }
-    }
-    let family = match font.style {
-        symbols::IconStyle::Outlined => "Outlined",
-        symbols::IconStyle::Rounded => "Rounded",
-        symbols::IconStyle::Sharp => "Sharp",
-    };
-    let css_url = format!(
-        "https://fonts.googleapis.com/css2?family=Material+Symbols+{family}:opsz,wght,FILL,GRAD@{},400,{},0",
-        font.size, u8::from(font.filled)
-    );
-    // An empty User-Agent asks Google Fonts for the uncompressed TrueType face.
-    let css = client
-        .get(css_url)
-        .header("User-Agent", "")
-        .send()?
-        .error_for_status()?
-        .text()?;
-    let matcher = regex::Regex::new(r"url\((https://fonts\.gstatic\.com/[^)]+\.ttf)\)")?;
-    let url = matcher
-        .captures(&css)
-        .and_then(|capture| capture.get(1))
-        .context("Google Fonts did not return a static Material Symbols TrueType font")?;
-    let bytes = font::download_bytes(client, url.as_str())?;
-    check_font(font, &bytes)?;
-    persist(&cache, &bytes)?;
-    Ok(bytes)
-}
-
-fn check_font(font: &FontAsset, bytes: &[u8]) -> Result<()> {
-    let face = ttf_parser::Face::parse(bytes, 0).context("Invalid Material Symbols font")?;
-    ensure!(
-        !face.is_variable(),
-        "Expected a static Material Symbols font"
-    );
-    for point in &font.codepoints {
-        ensure!(
-            char::from_u32(*point)
-                .and_then(|glyph| face.glyph_index(glyph))
-                .is_some(),
-            "The {} font is missing U+{point:X}. Pick another Material Symbol.",
-            font.path.display()
-        );
-    }
     Ok(())
 }

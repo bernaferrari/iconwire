@@ -46,7 +46,7 @@ export class IconWireCodeActionProvider implements vscode.CodeActionProvider {
       migrate.command = {
         command: "iconwire.quickFixMigrate",
         title: "Migrate icon",
-        arguments: [composeName],
+        arguments: [composeName, document.uri],
       };
       actions.push(migrate);
 
@@ -58,7 +58,7 @@ export class IconWireCodeActionProvider implements vscode.CodeActionProvider {
       preview.command = {
         command: "iconwire.quickFixPreview",
         title: "Preview migration",
-        arguments: [composeName],
+        arguments: [composeName, document.uri],
       };
       actions.push(preview);
     }

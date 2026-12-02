@@ -5,6 +5,7 @@ pub mod compose_icons;
 pub mod fetcher;
 pub mod font;
 pub mod git;
+pub mod glyph;
 pub mod gradle;
 pub mod imports;
 pub mod package_detect;

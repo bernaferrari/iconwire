@@ -56,6 +56,7 @@ pub fn manifest(project: &Path) -> Result<Value> {
             "config_exists": config_file.is_file(),
             "resolved_config": config,
             "app_icons_file": app_icons_file,
+            "drawable_dir": config.resolve_drawable_dir(&project),
             "symbol_index_cached": symbol_index.is_file()
         },
         "commands": {
@@ -161,10 +162,10 @@ fn flutter_manifest(project: &Path) -> Value {
         "tool": {"name": "iconwire", "version": env!("CARGO_PKG_VERSION"), "interface": "agent-json-v1"},
         "project": {"root": root, "kind": "flutter", "icons_directory": project.join("lib/iconwire")},
         "commands": {
-            "inspect_config": command(argv("info", &[]), false, true, "Inspect Flutter package and generated IconData members"),
+            "inspect_config": command(argv("info", &[]), false, true, "Inspect Flutter package and generated SymbolIconData files"),
             "scan": command(argv("scan", &[]), false, true, "Find resolved Flutter Material Icons and Material Symbols references"),
             "search": command(vec!["iconwire".into(), "search".into(), "<query>".into(), "--json".into()], false, true, "Search Material Symbols"),
-            "preview_import": command(argv("import", &["<icon>", "--dry-run"]), false, true, "Preview generated Dart and font registrations"),
+            "preview_import": command(argv("import", &["<icon>", "--dry-run"]), false, true, "Preview generated Dart icon files"),
             "apply_import": command(argv("import", &["<icon>", "--auto-yes"]), true, true, "Import icons into a clean Git tree"),
             "preview_migration": command(argv("migrate", &["--dry-run"]), false, true, "Plan replacements and report icons needing manual attention. Add --from icons or --from symbols to select a source."),
             "apply_migration": command(argv("migrate", &["--auto-yes"]), true, true, "Apply a reviewed Flutter migration"),
@@ -176,7 +177,7 @@ fn flutter_manifest(project: &Path) -> Value {
             "dry_run_writes_project": false,
             "auto_yes_requires_clean_git": true
         },
-        "output_modes": {"font": "Static Material Symbols fonts with const Dart IconData"}
+        "output_modes": {"vector": "Material Symbols outlines extracted from the font into const Dart SymbolIconData, painted by SymbolIcon. No font assets or pubspec.yaml changes."}
     })
 }
 

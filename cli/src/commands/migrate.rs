@@ -177,17 +177,7 @@ pub fn run(
         );
     }
 
-    let mut verification_config = config.clone();
-    verification_config.ignore_icons.clear();
-    let remaining = if dry_run || from_symbols {
-        true
-    } else {
-        !scanner
-            .scan(&project, &verification_config)?
-            .usages
-            .is_empty()
-            || crate::core::gradle::has_legacy_icon_imports(&project, &config)?
-    };
+    let remaining = from_symbols || gradle::has_legacy_icon_imports(&project, &config, &changes)?;
     if config.remove_deprecated_deps && !report.deprecated_deps.is_empty() && !dry_run && !remaining
     {
         println!("\n{}", "Step 4: Removing deprecated dependencies...".bold());
@@ -202,7 +192,11 @@ pub fn run(
                 println!("  {} {}", "✓".green(), f.display());
             }
         }
-    } else if config.remove_deprecated_deps && !report.deprecated_deps.is_empty() && dry_run {
+    } else if config.remove_deprecated_deps
+        && !report.deprecated_deps.is_empty()
+        && dry_run
+        && !remaining
+    {
         println!(
             "\n{}",
             "Step 4: Would remove deprecated dependencies:".bold()
@@ -212,8 +206,11 @@ pub fn run(
         }
     }
 
-    if remaining && !dry_run && !from_symbols && config.remove_deprecated_deps {
-        println!("Retained deprecated dependencies because legacy icon references remain.");
+    if remaining && !from_symbols && config.remove_deprecated_deps {
+        println!(
+            "{} deprecated dependencies because legacy icon references remain.",
+            if dry_run { "Would retain" } else { "Retained" }
+        );
     }
     println!(
         "\n🎉 Migration {}.",

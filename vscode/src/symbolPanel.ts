@@ -6,7 +6,7 @@ import { IconWireCli } from "./cli";
 import { insertCode, popularIcons } from "./config";
 import { BrowserState, ProjectConfig, SymbolEntry } from "./types";
 import { matchRanges, rankIcons } from "./iconSearch";
-import { describeFlutterSymbol, flutterRoot, insertFlutterSymbol } from "./flutter";
+import { addFlutterSymbols, describeFlutterSymbol, flutterRoot, insertFlutterSymbol } from "./flutter";
 import { isGitSafetyFailure } from "./safety";
 
 interface WebviewMessage {
@@ -29,6 +29,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly getCli: () => IconWireCli | undefined,
+    private readonly catalogCli = getCli,
   ) {}
 
   resolveWebviewView(
@@ -37,7 +38,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     _token: vscode.CancellationToken,
   ): void {
     this.view = webviewView;
-    const cli = this.getCli();
+    const cli = this.catalogCli();
     const fontDir = cli?.fontCacheDir() ?? "";
 
     webviewView.webview.options = {
@@ -68,7 +69,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     await this.bootstrap(true);
   }
 
-  async insertFromContext(importFirst: boolean): Promise<void> {
+  async insertFromContext(): Promise<void> {
     if (!this.lastSelection) {
       await vscode.commands.executeCommand("workbench.view.extension.iconwire");
       vscode.window.showInformationMessage(
@@ -76,7 +77,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       );
       return;
     }
-    await this.insertAtCursor(importFirst);
+    await this.insertAtCursor();
   }
 
   private initialBrowserState(): BrowserState {
@@ -111,7 +112,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   }
 
   private async bootstrap(refresh = false): Promise<void> {
-    const cli = this.getCli();
+    const cli = this.catalogCli();
     if (!cli) {
       this.post({ type: "status", kind: "error", message: "Open a workspace folder to browse symbols." });
       return;
@@ -183,11 +184,17 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         }
         break;
       case "insert":
-        await this.insertAtCursor(false);
+        await this.insertAtCursor();
         break;
-      case "importInsert":
-        await this.insertAtCursor(true);
+      case "addMultiple": {
+        const root = flutterRoot(vscode.window.activeTextEditor?.document);
+        if (!root) return;
+        const variant = { ...this.state };
+        const items = this.index.map(({ name }) => ({ label: name.replaceAll("_", " "), name, picked: name === this.lastSelection?.name }));
+        const selected = await vscode.window.showQuickPick(items, { canPickMany: true, title: "Add Flutter symbols", placeHolder: "Select symbols to preview together" });
+        if (selected?.length) await addFlutterSymbols(root, selected.map((item) => item.name), variant);
         break;
+      }
       case "showNames":
         await vscode.workspace
           .getConfiguration("iconwire")
@@ -234,11 +241,12 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     const active = vscode.window.activeTextEditor?.document;
     const root = flutterRoot(active);
     const target = active?.languageId === "kotlin" ? "kotlin" : active && root ? "flutter" : undefined;
-    const code = root
+    const code = target
       ? ""
       : insertCode(entry.name, this.state.style, this.state.filled, this.state.size, this.config);
     const preview = {
       type: "preview",
+      checking: target === "kotlin",
       name: entry.name,
       codepoint: entry.codepoint,
       code,
@@ -249,6 +257,20 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       target,
     };
     this.post(preview);
+    if (target === "kotlin") {
+      const cli = this.getCli();
+      const current = () => revision === this.previewRevision && this.lastSelection?.name === entry.name;
+      if (!cli) {
+        this.post({ ...preview, checking: false, target: undefined, hint: "Open a Kotlin file in a workspace folder." });
+      } else {
+        void this.kotlinSymbol(cli, entry, { ...this.state }).then((symbol) => {
+          if (current()) this.post({ ...preview, checking: false, code: symbol.code, needsImport: !symbol.exists });
+        }, (error: unknown) => {
+          if (current()) this.post({ ...preview, checking: false, target: undefined,
+            hint: error instanceof Error ? error.message : "Could not read the active project." });
+        });
+      }
+    }
     if (root) {
       void describeFlutterSymbol(root, entry.name, this.state).then((description) => {
         if (revision === this.previewRevision && this.lastSelection?.name === entry.name) {
@@ -285,7 +307,24 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     this.view?.webview.postMessage(payload);
   }
 
-  private async insertAtCursor(withImport: boolean): Promise<void> {
+  private async kotlinSymbol(cli: IconWireCli, entry: SymbolEntry, variant: BrowserState) {
+    const project = await cli.composeProject();
+    const code = insertCode(entry.name, variant.style, variant.filled, variant.size, project.resolved_config);
+    let facade = "";
+    try {
+      facade = await fs.promises.readFile(project.app_icons_file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    const member = /^AppIcons\.(\w+)/.exec(code)?.[1];
+    const resource = /R\.drawable\.(\w+)/.exec(code)?.[1];
+    const exists = member ? new RegExp(`^\\s*(?:val|fun)\\s+${member}\\b`, "m").test(facade)
+      : !!(resource && project.drawable_dir && fs.existsSync(path.join(project.drawable_dir, resource + ".xml")));
+    const pkg = /^\s*package\s+([\w.]+)/m.exec(facade)?.[1];
+    return { code, exists, importLine: member && pkg ? `import ${pkg}.AppIcons` : undefined };
+  }
+
+  private async insertAtCursor(): Promise<void> {
     const entry = this.lastSelection;
     const cli = this.getCli();
     const editor = vscode.window.activeTextEditor;
@@ -307,123 +346,64 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     }
 
     const { style, filled, size } = this.state;
-    if (withImport) {
-      const imported = await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: `Adding ${entry.name.replaceAll("_", " ")} to your project…`,
-        },
-        async () => {
-          const result = await cli.importIcon(
-            entry.name,
-            style,
-            filled,
-            size,
-          );
-          if (!result.success) {
-            const detail = result.stderr || result.stdout;
-            if (isGitSafetyFailure(detail)) {
-              const action = await vscode.window.showWarningMessage(
-                "Adding this icon updates Kotlin project files. Commit or stash your changes in Source Control and try again.",
-                "Open Source Control",
-              );
-              if (action === "Open Source Control") await vscode.commands.executeCommand("workbench.view.scm");
-            } else {
-              vscode.window.showErrorMessage(`Could not add the icon to your project. ${detail}`);
+    const version = editor.document.version;
+    const selection = editor.selection;
+    try {
+      let symbol = await this.kotlinSymbol(cli, entry, { ...this.state });
+      if (!symbol.exists) {
+        const imported = await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `Adding ${entry.name.replaceAll("_", " ")} to your project…`,
+          },
+          async () => {
+            const result = await cli.importIcon(
+              entry.name,
+              style,
+              filled,
+              size,
+            );
+            if (!result.success) {
+              const detail = result.stderr || result.stdout;
+              if (isGitSafetyFailure(detail)) {
+                const action = await vscode.window.showWarningMessage(
+                  "Adding this icon updates Kotlin project files. Commit or stash your changes in Source Control and try again.",
+                  "Open Source Control",
+                );
+                if (action === "Open Source Control") await vscode.commands.executeCommand("workbench.view.scm");
+              } else {
+                vscode.window.showErrorMessage(`Could not add the icon to your project. ${detail}`);
+              }
             }
-          }
-          return result.success;
-        },
-      );
-      if (!imported) {
-        return;
+            return result.success;
+          },
+        );
+        if (!imported) {
+          return;
+        }
+        symbol = await this.kotlinSymbol(cli, entry, { style, filled, size, query: "" });
       }
+      if (!symbol.exists) throw new Error("The generated symbol could not be located in this project.");
+      if (vscode.window.activeTextEditor !== editor || editor.document.version !== version ||
+          !editor.selection.isEqual(selection)) throw new Error("The editor or selection changed. Choose the insertion point again.");
+      const text = editor.document.getText();
+      const pkg = /^package[^\S\r\n]+[^\r\n]+\r?\n/m.exec(text);
+      const offset = pkg ? pkg.index + pkg[0].length : 0;
+      const importText = symbol.importLine && !text.split(/\r?\n/).includes(symbol.importLine) ? symbol.importLine + "\n" : "";
+      const success = await editor.edit((builder) => {
+        if (importText && editor.document.offsetAt(selection.start) === offset) {
+          builder.replace(selection, importText + symbol.code);
+        } else {
+          if (importText) builder.insert(editor.document.positionAt(offset), importText);
+          builder.replace(selection, symbol.code);
+        }
+      });
+      if (!success) throw new Error("Unable to insert the icon into the editor.");
+      this.post({ type: "status", kind: "toast", message: `Inserted ${symbol.code}` });
+      this.updateEditorPreview();
+    } catch (error) {
+      void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
     }
-
-    const currentConfig = await cli.exportConfig();
-    if (!currentConfig) {
-      vscode.window.showErrorMessage("Unable to read IconWire configuration.");
-      return;
-    }
-    this.config = currentConfig;
-    const code = insertCode(
-      entry.name,
-      style,
-      filled,
-      size,
-      this.config,
-    );
-
-    const success = await editor.edit((builder) => {
-      builder.insert(editor.selection.active, code);
-    });
-
-    if (!success) {
-      vscode.window.showErrorMessage("Unable to insert the icon into the editor.");
-      return;
-    }
-    if (code.startsWith("AppIcons.")) {
-      await this.ensureAppIconsImport(editor);
-    }
-
-    this.post({ type: "status", kind: "toast", message: `Inserted ${code}` });
-  }
-
-  private async ensureAppIconsImport(
-    editor: vscode.TextEditor,
-  ): Promise<void> {
-    const text = editor.document.getText();
-    const importLine = await this.resolveAppIconsImportLine();
-    if (!importLine || text.includes(importLine)) {
-      return;
-    }
-
-    const pkgMatch = text.match(/^package\s+.+$/m);
-    const insertPos = pkgMatch
-      ? editor.document.positionAt(text.indexOf("\n", pkgMatch.index ?? 0) + 1)
-      : new vscode.Position(0, 0);
-
-    await editor.edit((builder) => {
-      builder.insert(insertPos, `${importLine}\n`);
-    });
-  }
-
-  private async resolveAppIconsImportLine(): Promise<string | null> {
-    const cli = this.getCli();
-    if (!cli) {
-      return null;
-    }
-    const config = (await cli.exportConfig()) ?? this.config;
-    if (!config.app_icons_path) {
-      return null;
-    }
-
-    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    if (!workspace) {
-      return null;
-    }
-
-    const module = (config.module ?? ":app").split(":").filter(Boolean).join(path.sep);
-    const appIconsPath = path.join(
-      workspace,
-      module,
-      config.app_icons_path,
-    );
-
-    if (fs.existsSync(appIconsPath)) {
-      const pkg = fs
-        .readFileSync(appIconsPath, "utf8")
-        .match(/^package\s+([a-zA-Z0-9_.]+)/m)?.[1];
-      if (pkg) {
-        return `import ${pkg}.AppIcons`;
-      }
-    }
-
-    const pkgFromPath = config.app_icons_path
-      .replace(/^src\/main\/kotlin\//, "")
-      .replace(/\/[^/]+\.kt$/, "")
-      .replace(/\//g, ".");
-    return pkgFromPath ? `import ${pkgFromPath}.AppIcons` : null;
   }
 
   private renderHtml(webview: vscode.Webview, fontDir: string): string {
@@ -531,7 +511,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     </div>
     <div class="actions" hidden>
       <button id="insert" class="button primary" type="button" disabled>Insert Icon</button>
-      <button id="importInsert" class="button secondary" type="button" hidden disabled>Add to project &amp; insert</button>
+      <button id="addMultiple" class="button secondary" type="button" hidden disabled>Add multiple…</button>
     </div>
     <p id="actionHint" class="hint" hidden>Open a Kotlin or Flutter Dart file to insert this icon.</p>
   </footer>

@@ -15,7 +15,7 @@
   const progress = $("progress");
   const detail = $("detail");
   const insert = $("insert");
-  const addAndInsert = $("importInsert");
+  const addMultiple = $("addMultiple");
   const actions = detail.querySelector(".actions");
   const actionHint = $("actionHint");
   const toast = $("toast");
@@ -107,30 +107,21 @@
     return card;
   }
 
-  // The real identifier (e.g. arrow_forward_ios), so naming patterns are easy to learn.
-  // Matched characters are highlighted; line breaks are allowed after each underscore.
   function nameLabel(icon) {
     const label = document.createElement("span");
     label.className = "card-name";
     label.setAttribute("aria-hidden", "true");
+    const name = icon.displayName.replace(/ (\d+)$/, "\u00a0$1");
     let position = 0;
     for (const [start, end] of icon.matches || []) {
-      appendName(label, icon.name.slice(position, start), false);
-      appendName(label, icon.name.slice(start, end), true);
+      label.append(name.slice(position, start));
+      const mark = document.createElement("mark");
+      mark.textContent = name.slice(start, end);
+      label.append(mark);
       position = end;
     }
-    appendName(label, icon.name.slice(position), false);
+    label.append(name.slice(position));
     return label;
-  }
-
-  function appendName(parent, text, highlighted) {
-    if (!text) return;
-    const target = highlighted ? parent.appendChild(document.createElement("mark")) : parent;
-    for (const part of text.split(/(_)/)) {
-      if (!part) continue;
-      target.appendChild(document.createTextNode(part));
-      if (part === "_") target.appendChild(document.createElement("wbr"));
-    }
   }
 
   function applyNames() {
@@ -230,11 +221,13 @@
     vscode.postMessage({ type: "deselect" });
   }
 
-  function showActions(target) {
+  function showActions({ target, needsImport, checking, hint }) {
     actions.hidden = !target;
-    insert.disabled = !target;
-    addAndInsert.hidden = target !== "kotlin";
-    addAndInsert.disabled = addAndInsert.hidden;
+    insert.disabled = !target || !!checking;
+    insert.textContent = checking ? "Checking project…" : needsImport ? "Add and insert" : "Insert Icon";
+    addMultiple.hidden = target !== "flutter";
+    addMultiple.disabled = addMultiple.hidden;
+    actionHint.textContent = hint || "Open a Kotlin or Flutter Dart file to insert this icon.";
     actionHint.hidden = !!target;
   }
 
@@ -391,7 +384,7 @@
   });
 
   insert.addEventListener("click", () => vscode.postMessage({ type: "insert" }));
-  addAndInsert.addEventListener("click", () => vscode.postMessage({ type: "importInsert" }));
+  addMultiple.addEventListener("click", () => vscode.postMessage({ type: "addMultiple" }));
   $("copy").addEventListener("click", () => vscode.postMessage({ type: "copy", code: currentCode }));
   $("deselect").addEventListener("click", deselect);
   $("emptyAction").addEventListener("click", () => vscode.postMessage({ type: "refresh" }));
@@ -457,7 +450,7 @@
         selectedName = message.name;
         currentCode = message.code || "";
         detail.hidden = false;
-        showActions(message.target);
+        showActions(message);
         $("name").textContent = (message.name || "").replace(/_/g, " ");
         $("meta").textContent = `${message.name} · U+${(message.codepoint || "").toUpperCase()}`;
         $("code").textContent = currentCode;

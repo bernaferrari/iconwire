@@ -80,7 +80,12 @@ test "$(grep -c 'prefer_material_symbols' "$scratch/lints.log")" -eq 4
 test -z "$(git status --porcelain)"
 "$iconwire" flutter migrate --auto-yes --map favorite_outline=favorite
 "$iconwire" flutter scan --json | python3 -c 'import json,sys; assert not json.load(sys.stdin)["usages"]'
+git diff --quiet HEAD -- pubspec.yaml
+test ! -e assets
 grep -q 'matchTextDirection: true' lib/iconwire/rounded_filled_rtl/arrow_back.dart
+grep -q "const SymbolIconData arrowBack = SymbolIconData(" lib/iconwire/rounded_filled_rtl/arrow_back.dart
+grep -q "export '../symbol_icon.dart';" lib/iconwire/rounded_filled_rtl/arrow_back.dart
+grep -q 'children: \[SymbolIcon(home), SymbolIcon(favorite), SymbolIcon(back)\]' lib/main.dart
 grep -q 'const search = search_symbol.search;' lib/alias.dart
 grep -q "import 'iconwire/filled/home.dart';" lib/main.dart
 grep -q "import 'iconwire/search.dart' as search_symbol;" lib/alias.dart
@@ -90,10 +95,12 @@ dart format --output=none --set-exit-if-changed lib/iconwire
 
 git add .
 git commit --quiet -m "Migrated icons"
-"$iconwire" flutter import delete --style sharp --size 32 --dry-run --json | python3 -c 'import json,sys; plan=json.load(sys.stdin); assert plan["members"] == ["delete"]; assert len(plan["fonts"]) == 1; assert [c["path"] for c in plan["changes"] if c["path"].endswith(".dart")] == ["lib/iconwire/sharp_32dp/delete.dart"]'
+"$iconwire" flutter import delete --style sharp --size 32 --dry-run --json | python3 -c 'import json,sys; plan=json.load(sys.stdin); assert plan["members"] == ["delete"]; assert "fonts" not in plan; assert [c["path"] for c in plan["changes"]] == ["lib/iconwire/sharp_32dp/delete.dart"], plan'
 test -z "$(git status --porcelain)"
 "$iconwire" flutter import delete --style sharp --size 32 --auto-yes
-grep -q 'const IconData favorite' lib/iconwire/favorite.dart
+git diff --quiet HEAD -- pubspec.yaml
+grep -q 'const SymbolIconData favorite' lib/iconwire/favorite.dart
+grep -Eq "^  'M [0-9. MLQCZ-]+Z',$" lib/iconwire/sharp_32dp/delete.dart
 mkdir -p lib/screens
 python3 - "$iconwire" <<'PY'
 import json
@@ -111,19 +118,30 @@ def editor(source, file='lib/screens/details.dart', offset=None, name='delete', 
 
 source = 'const value = null;\n'
 plan = json.loads(editor(source).stdout)
-assert plan['code'] == 'delete' and plan['requires_setup'] is False, plan
+assert plan['code'] == 'SymbolIcon(delete)' and plan['requires_setup'] is False, plan
 assert plan['import_text'].strip() == "import '../iconwire/sharp_32dp/delete.dart';", plan
+
+nested = "import 'package:flutter/widgets.dart';\nconst Widget value = Icon(null, size: 32);\n"
+plan = json.loads(editor(nested).stdout)
+updated = nested[:plan['replace_start']] + plan['code'] + nested[plan['replace_end']:]
+updated = updated[:plan['import_offset']] + plan['import_text'] + updated[plan['import_offset']:]
+assert 'const Widget value = SymbolIcon(delete, size: 32);' in updated, updated
+Path('lib/screens/nested.dart').write_text(updated)
 
 shadowed = "import '../iconwire/sharp_32dp/delete.dart';\nObject? f(Object delete) => null;\n"
 plan = json.loads(editor(shadowed).stdout)
-assert plan['code'] == 'delete_symbol.delete' and 'as delete_symbol;' in plan['import_text'], plan
+assert plan['code'] == 'delete_symbol.SymbolIcon(delete_symbol.delete)' and 'as delete_symbol;' in plan['import_text'], plan
+
+widget_shadowed = 'class SymbolIcon {}\nconst value = null;\n'
+plan = json.loads(editor(widget_shadowed).stdout)
+assert plan['code'] == 'delete_symbol.SymbolIcon(delete_symbol.delete)', plan
 
 definitions = Path('lib/screens/definitions.dart')
 definitions.write_text('const delete = 1;\nconst marker = 2;\n')
 Path('lib/screens/exports.dart').write_text("export 'definitions.dart';\n")
 collision = "import 'exports.dart';\nconst value = null;\nconst unrelated = marker;\n"
 plan = json.loads(editor(collision).stdout)
-assert plan['code'] == 'delete_symbol.delete' and 'as delete_symbol;' in plan['import_text'], plan
+assert plan['code'] == 'delete_symbol.SymbolIcon(delete_symbol.delete)' and 'as delete_symbol;' in plan['import_text'], plan
 offset = plan['import_offset']
 Path('lib/screens/details.dart').write_text(
     collision[:offset] + plan['import_text'] + collision[offset:].replace('null', plan['code'])
@@ -131,20 +149,20 @@ Path('lib/screens/details.dart').write_text(
 
 filtered = collision.replace("'exports.dart';", "'exports.dart' show marker;")
 plan = json.loads(editor(filtered).stdout)
-assert plan['code'] == 'delete', plan
+assert plan['code'] == 'SymbolIcon(delete)', plan
 
 generated = Path('lib/iconwire/sharp_32dp/delete.dart')
 contents = generated.read_text()
 assert 'outside generated folders' in editor(contents, str(generated), len(contents)).stderr
 
-font = Path('assets/iconwire/sharp_regular_32.ttf')
-missing = font.with_suffix('.saved')
-font.rename(missing)
+runtime = Path('lib/iconwire/symbol_icon.dart')
+missing = runtime.with_suffix('.saved')
+runtime.rename(missing)
 try:
     plan = json.loads(editor(source).stdout)
     assert plan['requires_setup'] is True, plan
 finally:
-    missing.rename(font)
+    missing.rename(runtime)
 
 config = Path('iconwire.toml')
 for layout, expected in {
@@ -153,7 +171,7 @@ for layout, expected in {
 }.items():
     config.write_text(f'[flutter]\nfile_layout = "{layout}"\n')
     plan = json.loads(editor(source, name='home', style='outlined', size=24).stdout)
-    assert plan['code'] == 'home' and plan['icon_file'] == expected, plan
+    assert plan['code'] == 'SymbolIcon(home)' and plan['icon_file'] == expected, plan
     assert plan['import_text'].strip() == f"import '../{expected.removeprefix('lib/')}';", plan
     preview = subprocess.check_output(
         [sys.argv[1], 'flutter', 'import', 'home', '--dry-run', '--json'],
@@ -165,11 +183,69 @@ config.unlink()
 
 config.write_text('[flutter]\nfile_layout = "flat_prefix"\nfile_case = "pascal_case"\nconstant_case = "snake_case"\n')
 plan = json.loads(editor(source, name='arrow_back', style='outlined', size=24).stdout)
-assert plan['code'] == 'arrow_back' and plan['icon_file'] == 'lib/iconwire/OutlinedArrowBack.dart', plan
+assert plan['code'] == 'SymbolIcon(arrow_back)' and plan['icon_file'] == 'lib/iconwire/OutlinedArrowBack.dart', plan
 config.write_text('[flutter]\nfile_case = "pascal_case"\nconstant_case = "screaming_snake_case"\n')
 plan = json.loads(editor(source).stdout)
-assert plan['code'] == 'delete' and plan['icon_file'] == 'lib/iconwire/sharp_32dp/delete.dart', plan
+assert plan['code'] == 'SymbolIcon(delete)' and plan['icon_file'] == 'lib/iconwire/sharp_32dp/delete.dart', plan
 config.unlink()
 PY
 flutter analyze
+
+git add .
+git commit --quiet -m "Inserted icons"
+cat > lib/typed.dart <<DART
+// ignore_for_file: deprecated_member_use
+
+import '$material_import';
+
+const IconData typed = Icons.add;
+const Widget heavy = Icon(Icons.star, weight: 300);
+DART
+git add lib/typed.dart
+git commit --quiet -m "Typed IconData"
+"$iconwire" flutter migrate --dry-run --only star --json | python3 -c 'import json,sys; refs=json.load(sys.stdin)["usages"]; assert [x.get("skipped") for x in refs if x["name"]=="star"] == ["SymbolIcon has no weight argument."], refs'
+if "$iconwire" flutter migrate --dry-run --only add > "$scratch/typed.log" 2>&1; then
+    cat "$scratch/typed.log"
+    exit 1
+fi
+grep -q 'lib/typed.dart:5: ' "$scratch/typed.log"
+git rm --quiet lib/typed.dart
+git commit --quiet -m "Remove typed IconData"
 flutter build web --release
+
+mkdir -p test
+cat > test/symbol_icon_test.dart <<'DART'
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iconwire_consumer/iconwire/filled/home.dart';
+
+void main() {
+  testWidgets('centers the icon and respects accessibility scaling', (tester) async {
+    for (final scaling in [false, true]) {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(1.5)),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: 120,
+                height: 48,
+                child: IconTheme(
+                  data: IconThemeData(applyTextScaling: scaling),
+                  child: const SymbolIcon(home, size: 24),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final widget = find.byType(SymbolIcon);
+      final paint = find.descendant(of: widget, matching: find.byType(CustomPaint));
+      expect(tester.getSize(paint), Size.square(scaling ? 36 : 24));
+      expect(tester.getCenter(paint), tester.getCenter(widget));
+    }
+  });
+}
+DART
+flutter test --no-pub test/symbol_icon_test.dart

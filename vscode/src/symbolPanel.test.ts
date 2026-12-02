@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
@@ -23,13 +24,31 @@ function createProvider(vscode: object, cli: object, flutter: object = { flutter
   return provider;
 }
 
+test("Kotlin actions resolve the workspace containing the active file", () => {
+  const folders = ["first", "second"].map((name) => ({ uri: { fsPath: "/" + name } }));
+  const document = { uri: { scheme: "file", fsPath: "/second/Screen.kt" } };
+  const vscode = {
+    workspace: { workspaceFolders: folders, getWorkspaceFolder: () => folders[1] },
+    window: { activeTextEditor: { document } },
+  };
+  const exports: Record<string, unknown> = {};
+  runInNewContext(readFileSync(join(__dirname, "extension.js"), "utf8"), {
+    exports, require: (name: string) => name === "vscode" ? vscode : {},
+  });
+  const resolve = exports.workspaceRoot;
+  if (typeof resolve !== "function") throw new Error("Missing workspace resolver");
+  assert.equal(resolve(), "/second");
+});
+
 async function insertWithImport(importSuccess: boolean): Promise<string[]> {
+  const directory = mkdtempSync(join(tmpdir(), "iconwire-picker-"));
+  const facade = join(directory, "AppIcons.kt");
   const inserted: string[] = [];
   const editor = {
     document: { languageId: "kotlin", getText: () => "" },
-    selection: { active: 0 },
-    edit: async (callback: (builder: { insert: (position: number, text: string) => void }) => void) => {
-      callback({ insert: (_position, text) => { inserted.push(text); } });
+    selection: { active: 0, start: 0, isEqual: () => true },
+    edit: async (callback: (builder: { replace: (position: number, text: string) => void }) => void) => {
+      callback({ replace: (_position, text) => { inserted.push(text); } });
       return true;
     },
   };
@@ -43,7 +62,11 @@ async function insertWithImport(importSuccess: boolean): Promise<string[]> {
     },
   };
   const cli = {
-    importIcon: async () => ({ success: importSuccess, stdout: "", stderr: "failed" }),
+    composeProject: async () => ({ resolved_config: { output_mode: "library" }, app_icons_file: facade }),
+    importIcon: async () => {
+      if (importSuccess) writeFileSync(facade, "object AppIcons {\n    val OutlinedHome: ImageVector\n}");
+      return { success: importSuccess, stdout: "", stderr: "failed" };
+    },
     exportConfig: async () => ({ output_mode: "library" }),
   };
   const provider = createProvider(vscode, cli);
@@ -52,8 +75,12 @@ async function insertWithImport(importSuccess: boolean): Promise<string[]> {
   Reflect.set(provider, "config", { output_mode: "font" });
   const insert: unknown = Reflect.get(provider, "insertAtCursor");
   if (typeof insert !== "function") { throw new Error("Missing insertion handler"); }
-  await insert.call(provider, true);
-  return inserted;
+  try {
+    await insert.call(provider);
+    return inserted;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 test("failed imports leave the editor unchanged", async () => {

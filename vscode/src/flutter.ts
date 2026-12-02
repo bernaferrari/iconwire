@@ -76,14 +76,14 @@ interface FlutterUsage {
 interface FlutterReport {
   usages: FlutterUsage[];
   changes?: { path: string }[];
-  fonts?: { path: string }[];
-  license?: string;
 }
 
 interface Insertion {
   code: string;
   icon_file: string;
   requires_setup: boolean;
+  replace_start?: number;
+  replace_end?: number;
   import_offset?: number;
   import_text?: string;
   import_file?: string;
@@ -135,7 +135,7 @@ export async function insertFlutterSymbol(
   try {
     const plan = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: "Checking Dart imports…" },
-      () => flutterCommand<Insertion>(cli, ["editor"], { ...symbol, source, offset, file: document.uri.fsPath }),
+      () => flutterCommand<Insertion>(cli, ["editor"], { ...symbol, source, offset, end_offset: document.offsetAt(selection.end), file: document.uri.fsPath }),
     );
     checkSelection();
     if (!plan.icon_file) throw new Error("Update the IconWire CLI to insert standalone Flutter icons.");
@@ -163,22 +163,25 @@ export async function insertFlutterSymbol(
       );
     }
     checkSelection();
+    const replacement = plan.replace_start !== undefined && plan.replace_end !== undefined
+      ? new vscode.Range(document.positionAt(plan.replace_start), document.positionAt(plan.replace_end))
+      : selection;
     if (owner && plan.import_offset !== undefined && plan.import_text !== undefined) {
       if (owner.getText() !== plan.import_source) throw new Error("The Dart part’s owning library changed. Try again.");
       const edit = new vscode.WorkspaceEdit();
       edit.insert(owner.uri, owner.positionAt(plan.import_offset), plan.import_text);
-      edit.replace(document.uri, selection, plan.code);
+      edit.replace(document.uri, replacement, plan.code);
       if (!await vscode.workspace.applyEdit(edit)) throw new Error("Could not insert the icon and its import.");
       return plan.code;
     }
     const success = await editor.edit((builder) => {
-      if (plan.import_offset === offset) {
-        builder.replace(selection, (plan.import_text ?? "") + plan.code);
+      if (plan.import_offset === document.offsetAt(replacement.start)) {
+        builder.replace(replacement, (plan.import_text ?? "") + plan.code);
       } else {
         if (plan.import_offset !== undefined && plan.import_text !== undefined) {
           builder.insert(document.positionAt(plan.import_offset), plan.import_text);
         }
-        builder.replace(selection, plan.code);
+        builder.replace(replacement, plan.code);
       }
     });
     if (!success) throw new Error("Could not insert the Flutter icon into the active editor.");
@@ -193,10 +196,36 @@ export async function insertFlutterSymbol(
   }
 }
 
+export async function addFlutterSymbols(root: string, names: string[], variant: FlutterVariant): Promise<void> {
+  if (!names.length) return;
+  const cli = new IconWireCli(root);
+  const { size, style, filled } = flutterSymbolInput(names[0], variant);
+  const args = ["import", ...names, "--style", style, "--size", String(size)];
+  if (filled) args.push("--filled");
+  try {
+    const preview = await flutterCommand<FlutterReport>(cli, [...args, "--dry-run"]);
+    const files = preview.changes ?? [];
+    if (!files.length) {
+      await vscode.window.showInformationMessage("All selected icons are already in this project.");
+      return;
+    }
+    if (await vscode.window.showInformationMessage(
+      `Add ${names.length} selected symbols?`,
+      { modal: true, detail: files.map((file) => file.path).join("\n") }, "Add symbols",
+    ) !== "Add symbols") return;
+    if (dirtyFiles(root)) return explainSetupGitRequirement(true);
+    await flutterCommand(cli, [...args, "--auto-yes"]);
+    await vscode.window.showInformationMessage(`Added symbols to ${files.length} project files.`);
+  } catch (error) {
+    if (error instanceof Error && isGitSafetyFailure(error.message)) await explainSetupGitRequirement(false);
+    else reportError(error);
+  }
+}
+
 async function explainSetupGitRequirement(hasUnsavedEdits: boolean): Promise<void> {
   const nextStep = hasUnsavedEdits ? "Save your edits, then commit or stash your changes" : "Commit or stash your changes";
   const action = await vscode.window.showWarningMessage(
-    `Adding this icon changes your generated Dart file and may register a local font. ${nextStep} in Source Control and try again.`,
+    `Adding this icon writes generated Dart files under lib/iconwire. ${nextStep} in Source Control and try again.`,
     "Open Source Control",
   );
   if (action === "Open Source Control") await vscode.commands.executeCommand("workbench.view.scm");
@@ -301,8 +330,6 @@ export class FlutterDiagnostics implements vscode.CodeActionProvider, vscode.Dis
       );
       channel.clear();
       for (const change of preview.changes ?? []) channel.appendLine(`Would update ${change.path}`);
-      for (const font of preview.fonts ?? []) channel.appendLine(`Font ${font.path}`);
-      if (preview.license) channel.appendLine(`License ${preview.license}`);
       for (const usage of preview.usages) {
         const detail = usage.skipped ?? usage.replacement;
         const owner = usage.source === "symbols" ? "Symbols" : "Icons";

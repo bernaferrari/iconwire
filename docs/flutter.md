@@ -12,11 +12,13 @@ iconwire flutter import home --dry-run
 iconwire flutter import home --auto-yes
 ```
 
+To add several symbols with the same variant, select an icon in the VS Code sidebar and choose **Add multiple…**. Select the symbols, review the file list, and choose **Add symbols**. The CLI accepts the same batch as `iconwire flutter import home search favorite --dry-run`. Apply the batch from a clean Git worktree with `--auto-yes`.
+
 Read the preview before applying. The apply command requires a clean Git worktree. The default is outlined, unfilled, with an optical size of 24. Use `--style rounded`, `--style sharp`, `--filled`, or `--size` from 20 to 48 to select a variant. The optical size tunes the glyph's design for its intended display size. Set the widget's `size` separately.
 
-Each requested icon gets its own Dart file and a top-level `const IconData`. The default Home icon is `lib/iconwire/home.dart`. With `--filled`, its file is `lib/iconwire/filled/home.dart`. To use it from `lib/screens/settings.dart`, add the relative import `import '../iconwire/filled/home.dart';` and use `const Icon(home)` where an icon widget belongs.
+Each requested icon gets its own Dart file with a top-level `const SymbolIconData`. IconWire extracts the glyph's outline from the Material Symbols font at the style, fill, and optical size you chose, with weight 400 and grade 0, and stores it as path data. The default Home icon is `lib/iconwire/home.dart`. With `--filled`, its file is `lib/iconwire/filled/home.dart`. To use it from `lib/screens/settings.dart`, add the relative import `import '../iconwire/filled/home.dart';` and use `const SymbolIcon(home)` where an icon widget belongs.
 
-IconWire puts the font assets and their license in `assets/iconwire/`. The first use of a font variant adds its registration to `pubspec.yaml`. Later icons can share that registration, and Flutter can subset the font in release builds. IconWire adds zero package dependencies to your app.
+`SymbolIcon` lives in `lib/iconwire/symbol_icon.dart`, which IconWire writes with the first icon and every icon file re-exports. It paints the outline like `Icon` does: it takes `size`, `color`, `semanticLabel`, and `textDirection`, falls back to the ambient `IconTheme` size, color, and opacity, and mirrors right-to-left icons. IconWire adds no font assets, no `pubspec.yaml` entries, and no package dependencies to your app.
 
 ## Choose a file layout and casing
 
@@ -52,7 +54,7 @@ From a terminal, use the following steps.
    iconwire flutter migrate --dry-run
    ```
 
-2. Review the planned source edits, new icon files, font assets, and skipped references.
+2. Review the planned source edits, new icon files, and skipped references.
 3. Commit or stash other work, then apply the reviewed migration.
 
    ```sh
@@ -63,7 +65,9 @@ From a terminal, use the following steps.
 
 Use `--from icons` for Flutter's `Icons.*` or `--from symbols` for `material_symbols_icons` `Symbols.*`. With no source flag, the command previews both. To migrate just `Icons.settings`, run `iconwire flutter migrate --from icons --only settings --dry-run`. Repeat `--only` for multiple constants. Use `--map OLD=SYMBOL` to override a mapping and repeat the same flags when applying.
 
-The analyzer follows resolved imports and aliases, including `material_ui`. It adds imports to the owning library for Dart parts and preserves const expressions and right-to-left mirroring. Plain Flutter `Icons` constants map to filled outlined symbols. `Symbols.*` constants map to regular outlined, rounded, or sharp files. Generated assets use fixed font axes. The preview skips direct uses with explicit font variations, TwoTone variants, and names without an exact match. Review usages that get variation settings from an `IconTheme` or a wrapper before applying. Adaptive and animated icon APIs require manual migration. After migrating Material Symbols, check for remaining package references before removing `material_symbols_icons` yourself.
+The analyzer follows resolved imports and aliases, including `material_ui`. It adds imports to the owning library for Dart parts and preserves const expressions and right-to-left mirroring. Plain Flutter `Icons` constants map to filled outlined symbols. `Symbols.*` constants map to regular outlined, rounded, or sharp files. Generated outlines use fixed font axes. The preview skips direct uses with explicit font variations, `Icon` arguments that `SymbolIcon` lacks (such as `weight` or `shadows`), TwoTone variants, and names without an exact match.
+
+Each `Icon(...)` that receives a migrated icon becomes `SymbolIcon(...)`, including calls that get the icon through a constant such as `const back = Icons.arrow_back;`. If a migrated icon also flows somewhere that needs `IconData`, such as `const IconData add = Icons.add;` or a widget parameter typed `IconData`, the preview fails and lists those lines. Change them by hand, or leave the icon out with `--only`. Review usages that get variation settings from an `IconTheme` or a wrapper before applying. Adaptive and animated icon APIs require manual migration. After migrating Material Symbols, check for remaining package references before removing `material_symbols_icons` yourself.
 
 A preview can populate IconWire's tool cache. Project files are written only when you apply.
 
@@ -85,11 +89,11 @@ Restart the Dart analysis server. To enforce the lint from a terminal, run `dart
 
 ### Git changes block a new icon
 
-Adding a new icon writes a generated Dart file and can add a font entry. Save your edits, then commit or stash the changes before inserting. An icon with its files and font already in place can be inserted while you edit.
+Adding a new icon writes generated Dart files under `lib/iconwire/`. Save your edits, then commit or stash the changes before inserting. An icon whose file already exists can be inserted while you edit.
 
-### VS Code offers to run pub get after an import
+### An icon file from an older IconWire is rejected
 
-The Dart extension can react to a change in `pubspec.yaml`. Check the diff for local font registrations under `flutter`. IconWire adds zero package dependencies.
+Earlier IconWire versions generated `const IconData` files backed by fonts in `assets/iconwire/` and `pubspec.yaml`. IconWire won't overwrite those files. For each icon, remove the old generated Dart file and commit that removal, preview and import its vector replacement, then change its `Icon(...)` usages to `SymbolIcon(...)`. Keep the shared `IconWireSymbols` font entries and `assets/iconwire/` until the last font-backed icon has been replaced and the app builds.
 
 ### The analyzer reports `ambiguous_import`
 
@@ -98,7 +102,7 @@ IconWire adds an import prefix when another import already brings the icon's nam
 ```dart
 import 'iconwire/home.dart' as symbols;
 
-const homeIcon = Icon(symbols.home);
+const homeIcon = symbols.SymbolIcon(symbols.home);
 ```
 
 Run `flutter analyze` again to verify the fix. [Dart's `ambiguous_import` diagnostic](https://dart.dev/tools/diagnostics/ambiguous_import)

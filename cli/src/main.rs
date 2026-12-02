@@ -8,7 +8,7 @@ use clap::Parser;
     version,
     long_about = "Scan Android/Compose projects for deprecated material-icons-* usage,\n\
                   generate local Compose ImageVectors (or XML/library/font alternatives),\n\
-                  or use the flutter commands for resolved Dart migration and const IconData."
+                  or use the flutter commands for resolved Dart migration to const vector icons."
 )]
 struct Args {
     #[command(subcommand)]
