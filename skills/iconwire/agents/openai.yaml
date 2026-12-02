@@ -1,0 +1,4 @@
+interface:
+  display_name: "IconWire Agent"
+  short_description: "Migrate and switch Compose icon backends"
+  default_prompt: "Use $iconwire to inspect, migrate, or safely switch Compose Material icon backends in this project."

@@ -26,7 +26,11 @@ fn ensure_app_icons_import(content: &str, app_icons_package: Option<&str>) -> St
 }
 
 fn insert_import_after_package(content: &str, import_line: &str) -> String {
-    let package_re = Regex::new(r"^package\s+.+$").unwrap();
+    insert_imports(content, import_line)
+}
+
+pub fn insert_imports(content: &str, import_line: &str) -> String {
+    let package_re = Regex::new(r"(?m)^package[^\S\r\n]+[^\r\n]+").unwrap();
     if let Some(m) = package_re.find(content) {
         let insert_at = content[m.end()..]
             .find('\n')
@@ -47,13 +51,14 @@ fn insert_import_after_package(content: &str, import_line: &str) -> String {
 }
 
 fn remove_stale_material_icon_imports(content: &str) -> String {
-    let body = strip_import_lines(content);
-    let import_re =
-        Regex::new(r"^import\s+androidx\.compose\.material\.icons(?:\.[a-z]+)?\.?([A-Za-z0-9_]*)")
-            .unwrap();
+    let body = strip_import_lines(&crate::core::scanner::mask_kotlin_non_code(content));
+    let import_re = Regex::new(
+        r"^import\s+androidx\.compose\.material\.icons(?:\.automirrored)?(?:\.(?:filled|outlined|rounded|sharp|twotone))?(?:\.([A-Z][A-Za-z0-9_]*))?$",
+    )
+    .unwrap();
 
     content
-        .lines()
+        .split_inclusive('\n')
         .filter(|line| {
             let trimmed = line.trim();
             if !trimmed.starts_with("import androidx.compose.material.icons") {
@@ -65,8 +70,7 @@ fn remove_stale_material_icon_imports(content: &str) -> String {
             let symbol = cap.get(1).map(|m| m.as_str()).unwrap_or("");
             material_icon_symbol_still_used(&body, symbol)
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect()
 }
 
 fn material_icon_symbol_still_used(body: &str, symbol: &str) -> bool {
@@ -81,7 +85,7 @@ fn material_icon_symbol_still_used(body: &str, symbol: &str) -> bool {
     let patterns = [
         format!(r"Icon\s*\(\s*{symbol}\b"),
         format!(r"imageVector\s*=\s*{symbol}\b"),
-        format!(r"androidx\.compose\.material\.icons\.[a-z]+\.{symbol}\b"),
+        format!(r"androidx\.compose\.material\.icons\.(?:automirrored\.)?[a-z]+\.{symbol}\b"),
     ];
     patterns.iter().any(|pattern| {
         Regex::new(pattern)
@@ -91,21 +95,19 @@ fn material_icon_symbol_still_used(body: &str, symbol: &str) -> bool {
 }
 
 fn material_icons_dot_used(body: &str) -> bool {
-    let re = Regex::new(r"Icons\.(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.").unwrap();
-    let starts: Vec<usize> = re.find_iter(body).map(|m| m.start()).collect();
-    starts.iter().any(|start| !is_app_icons_prefix(body, *start))
+    let re = Regex::new(
+        r"\bIcons\.(?:AutoMirrored\.)?(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.",
+    )
+    .unwrap();
+    re.is_match(body)
 }
 
 fn material_icons_symbol_used(body: &str, symbol: &str) -> bool {
-    let re =
-        Regex::new(&format!(r"Icons\.(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.{symbol}\b"))
-            .unwrap();
-    let starts: Vec<usize> = re.find_iter(body).map(|m| m.start()).collect();
-    starts.iter().any(|start| !is_app_icons_prefix(body, *start))
-}
-
-fn is_app_icons_prefix(body: &str, icons_start: usize) -> bool {
-    icons_start >= 3 && &body[icons_start - 3..icons_start] == "App"
+    let re = Regex::new(&format!(
+        r"\bIcons\.(?:AutoMirrored\.)?(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.{symbol}\b"
+    ))
+    .unwrap();
+    re.is_match(body)
 }
 
 fn strip_import_lines(content: &str) -> String {
@@ -132,6 +134,7 @@ fun main() {
 "#;
         let output = fix_kotlin_imports(input, Some("com.example.app.ui.icons"));
         assert!(output.contains("import com.example.app.ui.icons.AppIcons"));
+        assert!(output.find("package ").unwrap() < output.find("import ").unwrap());
     }
 
     #[test]
@@ -176,5 +179,19 @@ fun main() {
 "#;
         let output = fix_kotlin_imports(input, None);
         assert!(!output.contains("material.icons"));
+    }
+
+    #[test]
+    fn keeps_auto_mirrored_import_when_another_usage_remains() {
+        let input = r#"package com.example.app
+
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+
+fun main() {
+    Icon(ArrowBack, contentDescription = null)
+}
+"#;
+        let output = fix_kotlin_imports(input, None);
+        assert!(output.contains("icons.automirrored.filled.ArrowBack"));
     }
 }

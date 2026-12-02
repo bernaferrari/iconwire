@@ -24,17 +24,18 @@ pub fn codepoints_url() -> String {
 }
 
 pub fn font_url(style: IconStyle) -> String {
-    format!(
-        "{GITHUB_RAW_BASE}/variablefont/{}",
-        font_filename(style)
-    )
+    format!("{GITHUB_RAW_BASE}/variablefont/{}", font_filename(style))
 }
 
 pub fn cache_dir() -> Result<PathBuf> {
-    let dir = dirs::cache_dir()
-        .ok_or_else(|| anyhow::anyhow!("Could not determine cache directory"))?
-        .join("iconwire")
-        .join("fonts");
+    let dir = if let Some(directory) = std::env::var_os("ICONWIRE_CACHE_DIR") {
+        PathBuf::from(directory)
+    } else {
+        dirs::cache_dir()
+            .ok_or_else(|| anyhow::anyhow!("Could not determine cache directory"))?
+            .join("iconwire")
+    }
+    .join("fonts");
     Ok(dir)
 }
 
@@ -75,11 +76,7 @@ impl CodepointIndex {
             .map(|name| SymbolEntry {
                 codepoint: self.icons.get(&name).cloned().unwrap_or_default(),
                 name,
-                styles: vec![
-                    "outlined".into(),
-                    "rounded".into(),
-                    "sharp".into(),
-                ],
+                styles: vec!["outlined".into(), "rounded".into(), "sharp".into()],
             })
             .collect();
 
@@ -112,7 +109,10 @@ pub fn download_bytes(client: &reqwest::blocking::Client, url: &str) -> Result<V
     Ok(response.bytes()?.to_vec())
 }
 
-pub fn ensure_codepoints_cached(client: &reqwest::blocking::Client, refresh: bool) -> Result<String> {
+pub fn ensure_codepoints_cached(
+    client: &reqwest::blocking::Client,
+    refresh: bool,
+) -> Result<String> {
     let path = codepoints_cache_path()?;
     if !refresh && path.exists() {
         return Ok(fs::read_to_string(&path)?);
@@ -146,11 +146,12 @@ pub fn ensure_all_fonts_cached(client: &reqwest::blocking::Client, refresh: bool
     Ok(())
 }
 
-pub fn build_symbol_index_from_font(client: &reqwest::blocking::Client, refresh: bool) -> Result<SymbolIndex> {
+pub fn build_symbol_index_from_font(
+    client: &reqwest::blocking::Client,
+    refresh: bool,
+) -> Result<SymbolIndex> {
     let codepoints = ensure_codepoints_cached(client, refresh)?;
-    let index = parse_codepoints(&codepoints).to_symbol_index();
-    ensure_all_fonts_cached(client, refresh)?;
-    Ok(index)
+    Ok(parse_codepoints(&codepoints).to_symbol_index())
 }
 
 pub fn install_font_to_project(
@@ -159,16 +160,14 @@ pub fn install_font_to_project(
     module: Option<&str>,
     font_dir: Option<&Path>,
 ) -> Result<PathBuf> {
-    let font_dir = font_dir.map(Path::to_path_buf).unwrap_or_else(|| {
-        resolve_font_dir(project, module)
-    });
+    let font_dir = font_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| resolve_font_dir(project, module));
     fs::create_dir_all(&font_dir)?;
 
     let cached = font_cache_path(style)?;
     if !cached.exists() {
-        bail!(
-            "Font not cached. Run `iconwire index --refresh` first."
-        );
+        bail!("Font not cached. Run `iconwire index --refresh` first.");
     }
 
     let dest = font_dir.join(project_font_filename(style));
@@ -178,8 +177,9 @@ pub fn install_font_to_project(
 
 pub fn resolve_font_dir(project: &Path, module: Option<&str>) -> PathBuf {
     if let Some(m) = module {
-        let module_path = m.trim_start_matches(':');
-        return project.join(module_path).join("src/main/res/font");
+        return project
+            .join(crate::config::module_path(m))
+            .join("src/main/res/font");
     }
     for entry in walkdir::WalkDir::new(project)
         .max_depth(4)

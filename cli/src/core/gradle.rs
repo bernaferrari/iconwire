@@ -6,6 +6,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
+use crate::config::{module_path, Config};
+use crate::core::app_icons::IconEntry;
+use crate::core::compose_icons::{dependencies as compose_icons_dependencies, DEPENDENCY_MARKER};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeprecatedDep {
     pub coordinate: String,
@@ -52,7 +56,10 @@ pub fn find_deprecated_deps(project: &Path) -> Result<Vec<DeprecatedDep>> {
                         coordinate: alias.coordinate.clone(),
                         file: path.clone(),
                         line: line_num + 1,
-                        detail: format!("version catalog alias: {} → {}", alias.alias, alias.coordinate),
+                        detail: format!(
+                            "version catalog alias: {} → {}",
+                            alias.alias, alias.coordinate
+                        ),
                     });
                 }
             }
@@ -95,7 +102,20 @@ pub fn find_deprecated_deps(project: &Path) -> Result<Vec<DeprecatedDep>> {
     Ok(deps)
 }
 
-pub fn remove_deprecated_dep(project: &Path, coordinate: &str, dry_run: bool) -> Result<Vec<PathBuf>> {
+pub fn remove_deprecated_dep(
+    project: &Path,
+    coordinate: &str,
+    dry_run: bool,
+) -> Result<Vec<PathBuf>> {
+    remove_deprecated_dep_scoped(project, coordinate, None, dry_run)
+}
+
+pub fn remove_deprecated_dep_scoped(
+    project: &Path,
+    coordinate: &str,
+    module: Option<&str>,
+    dry_run: bool,
+) -> Result<Vec<PathBuf>> {
     let mut modified = HashSet::new();
     let needle = coordinate_needle(coordinate);
     let catalog_aliases: HashSet<String> = find_catalog_aliases(project)?
@@ -105,6 +125,11 @@ pub fn remove_deprecated_dep(project: &Path, coordinate: &str, dry_run: bool) ->
         .collect();
 
     for path in gradle_files(project) {
+        if let Some(module) = module {
+            if path.parent() != Some(project.join(module_path(module)).as_path()) {
+                continue;
+            }
+        }
         let content = fs::read_to_string(&path)?;
         let new_content = strip_deprecated_from_gradle(&content, &needle, &catalog_aliases);
         if new_content != content {
@@ -115,7 +140,10 @@ pub fn remove_deprecated_dep(project: &Path, coordinate: &str, dry_run: bool) ->
         }
     }
 
-    for catalog_path in version_catalog_files(project) {
+    for catalog_path in version_catalog_files(project)
+        .into_iter()
+        .filter(|_| module.is_none())
+    {
         let content = fs::read_to_string(&catalog_path)?;
         let new_content = strip_deprecated_from_version_catalog(&content, &needle);
         if new_content != content {
@@ -127,6 +155,206 @@ pub fn remove_deprecated_dep(project: &Path, coordinate: &str, dry_run: bool) ->
     }
 
     Ok(modified.into_iter().collect())
+}
+
+/// Keep only IconWire-owned compose-icons dependency lines in sync. User-owned
+/// dependency declarations are deliberately left alone.
+pub fn sync_compose_icons_dependencies(
+    project: &Path,
+    config: &Config,
+    icons: &[IconEntry],
+    enabled: bool,
+    dry_run: bool,
+) -> Result<Vec<PathBuf>> {
+    let Some(path) = target_build_file(project, config) else {
+        if !enabled {
+            return Ok(Vec::new());
+        }
+        anyhow::bail!(
+            "Could not find a module build.gradle(.kts). Set `module` in iconwire.toml before using library mode."
+        );
+    };
+    let content = fs::read_to_string(&path)?;
+    if !enabled && !content.contains(DEPENDENCY_MARKER) {
+        return Ok(Vec::new());
+    }
+    let mut lines: Vec<String> = content
+        .lines()
+        .filter(|line| !line.contains(DEPENDENCY_MARKER))
+        .map(str::to_string)
+        .collect();
+
+    if enabled {
+        let coordinates = compose_icons_dependencies(icons, &config.compose_icons_version);
+        if !coordinates.is_empty() {
+            let common_source = config
+                .resolve_app_icons_path(project)
+                .components()
+                .any(|part| part.as_os_str() == "commonMain");
+            insert_dependencies(&mut lines, &coordinates, &content, common_source);
+        }
+    }
+
+    let mut new_content = lines.join("\n");
+    new_content.push('\n');
+    if new_content == content {
+        return Ok(Vec::new());
+    }
+    if !dry_run {
+        fs::write(&path, new_content)?;
+    }
+    Ok(vec![path])
+}
+
+fn target_build_file(project: &Path, config: &Config) -> Option<PathBuf> {
+    if let Some(module) = &config.module {
+        let root = project.join(module_path(module));
+        for name in ["build.gradle.kts", "build.gradle"] {
+            let candidate = root.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        return None;
+    }
+
+    let app_icons = config.resolve_app_icons_path(project);
+    for ancestor in app_icons.ancestors() {
+        for name in ["build.gradle.kts", "build.gradle"] {
+            let candidate = ancestor.join(name);
+            if candidate.is_file() && candidate != project.join(name) {
+                return Some(candidate);
+            }
+        }
+        if ancestor == project {
+            break;
+        }
+    }
+
+    let mut candidates = gradle_files(project);
+    candidates.retain(|path| path.parent() != Some(project));
+    candidates.sort_by_key(|path| {
+        let preferred = path
+            .components()
+            .any(|component| component.as_os_str() == "app");
+        (!preferred, path.components().count(), path.clone())
+    });
+    candidates.into_iter().next().or_else(|| {
+        ["build.gradle.kts", "build.gradle"]
+            .into_iter()
+            .map(|name| project.join(name))
+            .find(|path| path.is_file())
+    })
+}
+
+fn insert_dependencies(
+    lines: &mut Vec<String>,
+    coordinates: &[String],
+    original: &str,
+    common_source: bool,
+) {
+    let dependency_lines = |indent: &str| {
+        coordinates
+            .iter()
+            .map(|coordinate| {
+                format!("{indent}implementation(\"{coordinate}\") // {DEPENDENCY_MARKER}")
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let (common, top_level, has_multiplatform_source_sets) = dependency_blocks(lines);
+    let multiplatform = common_source
+        || has_multiplatform_source_sets
+        || original.contains("org.jetbrains.kotlin.multiplatform")
+        || original.contains("kotlin(\"multiplatform\")");
+    let block_line = common.or(if multiplatform { None } else { top_level });
+    if let Some(index) = block_line {
+        let outer_indent = leading_whitespace(&lines[index]).to_owned();
+        let indent = format!("{outer_indent}    ");
+        let open = lines[index].find('{').expect("matched a Gradle block");
+        let tail = lines[index][open + 1..].trim().to_owned();
+        let mut inserted = dependency_lines(&indent);
+        if !tail.is_empty() && !tail.starts_with("//") {
+            lines[index].truncate(open + 1);
+            if let Some(body) = tail.strip_suffix('}') {
+                if !body.trim().is_empty() {
+                    inserted.push(format!("{indent}{}", body.trim()));
+                }
+                inserted.push(format!("{outer_indent}}}"));
+            } else {
+                inserted.push(format!("{indent}{tail}"));
+            }
+        }
+        lines.splice(index + 1..index + 1, inserted);
+        return;
+    }
+
+    lines.push(String::new());
+    if multiplatform {
+        lines.push("kotlin {".into());
+        lines.push("    sourceSets {".into());
+        lines.push("        commonMain.dependencies {".into());
+        lines.extend(dependency_lines("            "));
+        lines.push("        }".into());
+        lines.push("    }".into());
+        lines.push("}".into());
+    } else {
+        lines.push("dependencies {".into());
+        lines.extend(dependency_lines("    "));
+        lines.push("}".into());
+    }
+}
+
+fn dependency_blocks(lines: &[String]) -> (Option<usize>, Option<usize>, bool) {
+    let masked = super::scanner::mask_kotlin_non_code(&lines.join("\n"));
+    let mut blocks = Vec::new();
+    let mut top_level = None;
+    let mut has_multiplatform_source_sets = false;
+    let common_main = Regex::new(r"^(?:commonMain|val\s+commonMain\s+by\s+(?:getting|creating)|(?:getByName|named)\s*\(\s*\))$").unwrap();
+
+    for (index, line) in masked.lines().enumerate() {
+        let mut start = 0;
+        for (offset, token) in line.match_indices(['{', '}']) {
+            let name = line[start..offset].trim();
+            if token == "{" {
+                let in_source_sets = blocks.ends_with(&["kotlin", "sourceSets"]);
+                // The line-based writer can safely preserve its inline body if this is
+                // the first opening brace on the line.
+                if start == 0 {
+                    match name {
+                        "commonMain.dependencies" if in_source_sets => {
+                            return (Some(index), top_level, true);
+                        }
+                        "dependencies"
+                            if blocks.ends_with(&["kotlin", "sourceSets", "commonMain"]) =>
+                        {
+                            return (Some(index), top_level, true);
+                        }
+                        "dependencies" if blocks.is_empty() => top_level = Some(index),
+                        _ => {}
+                    }
+                }
+
+                let is_common = in_source_sets
+                    && common_main.is_match(name)
+                    && (!name.contains('(')
+                        || lines[index][start..offset].contains("\"commonMain\"")
+                        || lines[index][start..offset].contains("'commonMain'"));
+                if is_common || (in_source_sets && name.starts_with("androidMain")) {
+                    has_multiplatform_source_sets = true;
+                }
+                blocks.push(if is_common { "commonMain" } else { name });
+            } else {
+                blocks.pop();
+            }
+            start = offset + 1;
+        }
+    }
+    (None, top_level, has_multiplatform_source_sets)
+}
+
+fn leading_whitespace(value: &str) -> &str {
+    &value[..value.len() - value.trim_start().len()]
 }
 
 #[derive(Debug, Clone)]
@@ -141,7 +369,7 @@ fn coordinate_regex() -> Result<Regex> {
         .map(|coord| regex::escape(coord))
         .collect::<Vec<_>>()
         .join("|");
-    Ok(Regex::new(&format!(r#"["']({patterns})["']"#))?)
+    Ok(Regex::new(&format!(r#"["']({patterns})(?::[^"']+)?["']"#))?)
 }
 
 fn coordinate_needle(coordinate: &str) -> String {
@@ -188,9 +416,7 @@ fn version_catalog_files(project: &Path) -> Vec<PathBuf> {
 
 fn find_catalog_aliases(project: &Path) -> Result<Vec<CatalogAlias>> {
     let mut aliases = Vec::new();
-    let entry_re = Regex::new(
-        r#"^\s*([A-Za-z0-9_.-]+)\s*=\s*\{([^}]+)\}\s*$"#,
-    )?;
+    let entry_re = Regex::new(r#"^\s*([A-Za-z0-9_.-]+)\s*=\s*\{([^}]+)\}\s*$"#)?;
 
     for catalog_path in version_catalog_files(project) {
         let content = fs::read_to_string(&catalog_path)?;
@@ -298,8 +524,12 @@ fn strip_deprecated_from_version_catalog(content: &str, needle: &str) -> String 
         };
         let body = cap.get(2).map(|m| m.as_str()).unwrap_or("");
         let coordinate = coordinate_from_catalog_body(body).unwrap_or_default();
-        if DEPRECATED_SUBSTRINGS.iter().any(|sub| coordinate.contains(sub) || body.contains(sub))
-            && (coordinate.contains(needle) || needle.contains(&coordinate) || body.contains(needle))
+        if DEPRECATED_SUBSTRINGS
+            .iter()
+            .any(|sub| coordinate.contains(sub) || body.contains(sub))
+            && (coordinate.contains(needle)
+                || needle.contains(&coordinate)
+                || body.contains(needle))
         {
             remove[idx] = true;
         }
@@ -316,10 +546,15 @@ fn line_references_deprecated(line: &str, needle: &str, catalog_aliases: &HashSe
         return true;
     }
 
-    catalog_aliases.iter().any(|alias| catalog_ref_on_line(line, &CatalogAlias {
-        alias: alias.clone(),
-        coordinate: needle.to_string(),
-    }))
+    catalog_aliases.iter().any(|alias| {
+        catalog_ref_on_line(
+            line,
+            &CatalogAlias {
+                alias: alias.clone(),
+                coordinate: needle.to_string(),
+            },
+        )
+    })
 }
 
 fn is_block_opener(line: &str) -> bool {
@@ -354,9 +589,95 @@ fn join_lines(lines: &[&str], remove: &[bool]) -> String {
     out.trim_end().to_string() + "\n"
 }
 
+/// Keep dependencies when unsupported or deliberately ignored imports remain.
+pub fn has_legacy_icon_imports(project: &Path, config: &Config) -> Result<bool> {
+    let root = config
+        .module
+        .as_ref()
+        .map(|module| project.join(module_path(module)))
+        .unwrap_or_else(|| project.to_path_buf());
+    for entry in WalkDir::new(root)
+        .into_iter()
+        .filter_map(|entry| entry.ok())
+    {
+        if entry.file_type().is_file() && entry.path().extension().is_some_and(|ext| ext == "kt") {
+            let content = fs::read_to_string(entry.path())?;
+            if crate::core::scanner::mask_kotlin_non_code(&content)
+                .contains("import androidx.compose.material.icons")
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::symbols::IconStyle;
+    use tempfile::tempdir;
+
+    fn library_icon() -> IconEntry {
+        IconEntry {
+            compose_name: "Home".into(),
+            symbol_name: "home".into(),
+            codepoint: String::new(),
+            drawable_name: None,
+            vector_source: None,
+            filled: true,
+            auto_mirrored: false,
+            style: IconStyle::Rounded,
+        }
+    }
+
+    #[test]
+    fn syncs_owned_library_dependency_into_common_main_and_removes_it() {
+        let dir = tempdir().unwrap();
+        let module = dir.path().join("shared");
+        fs::create_dir_all(&module).unwrap();
+        let build = module.join("build.gradle.kts");
+        fs::write(
+            &build,
+            "kotlin {\n    sourceSets {\n        commonMain.dependencies {\n            implementation(compose.runtime)\n        }\n    }\n}\n",
+        )
+        .unwrap();
+        let config = Config::for_test(Some(":shared"), None);
+        sync_compose_icons_dependencies(dir.path(), &config, &[library_icon()], true, false)
+            .unwrap();
+        let installed = fs::read_to_string(&build).unwrap();
+        assert!(installed.contains(
+            "implementation(\"com.composables:icons-material-symbols-rounded-filled-cmp:2.2.1\") // iconwire: compose-icons"
+        ));
+        assert!(installed.contains("implementation(compose.runtime)"));
+
+        sync_compose_icons_dependencies(dir.path(), &config, &[], false, false).unwrap();
+        let removed = fs::read_to_string(&build).unwrap();
+        assert!(!removed.contains("iconwire: compose-icons"));
+        assert!(removed.contains("implementation(compose.runtime)"));
+    }
+
+    #[test]
+    fn multiplatform_dependencies_do_not_fall_into_platform_blocks() {
+        let script = r#"kotlin {
+    sourceSets {
+        androidMain {
+            dependencies {
+                implementation(libs.androidOnly)
+            }
+        }
+    }
+}
+"#;
+        let mut lines = script.lines().map(str::to_owned).collect();
+        insert_dependencies(&mut lines, &["example:icons:1".to_owned()], script, true);
+        let updated = lines.join("\n");
+        assert!(updated.starts_with(script));
+        assert!(updated.contains(
+            "commonMain.dependencies {\n            implementation(\"example:icons:1\")"
+        ));
+    }
+
     #[test]
     fn removes_multiline_implementation_block() {
         let input = r#"dependencies {
@@ -409,7 +730,7 @@ mod tests {
 
     #[test]
     fn detects_catalog_alias_reference_with_dotted_accessor() {
-        let aliases = vec![CatalogAlias {
+        let aliases = [CatalogAlias {
             alias: "compose-material-icons-core".to_string(),
             coordinate: "androidx.compose.material:material-icons-core".to_string(),
         }];
@@ -430,7 +751,7 @@ mod tests {
         ]);
 
         let after_core = strip_deprecated_from_gradle(
-            &input,
+            input,
             "androidx.compose.material:material-icons-core",
             &aliases,
         );

@@ -1,173 +1,68 @@
 # IconWire
 
-Migrate deprecated `material-icons-*` dependencies to local **Material Symbols** — with a Rust CLI and an Android Studio plugin.
+Browse Material Symbols, add them to your source, and migrate existing icon references in Flutter and Compose. Preview project-wide changes before you apply them.
 
-## Why
+[Download IconWire](https://github.com/bernaferrari/iconwire/releases/latest) · [VS Code setup](vscode/README.md) · [Android Studio setup](plugin/README.md)
 
-Google removed `androidx.compose.material:material-icons-core` and `-extended` from Material 3. IconWire automates the migration by installing Material Symbols variable fonts and generating `AppIcons.kt` helpers.
+| Project | Use IconWire in | Generate |
+| --- | --- | --- |
+| Flutter | VS Code or the CLI | One Dart file per icon, with a `const IconData` and a local font asset shared by icons of the same variant |
+| Jetpack Compose and Compose Multiplatform | VS Code, Android Studio, or the CLI | Local Kotlin `ImageVector` properties, Android drawable XML, or references to the `compose-icons` library |
 
-## Quick start
+## Install
 
-### 1. Project config (required for Android projects)
+1. Download the CLI for your operating system from the [latest GitHub release](https://github.com/bernaferrari/iconwire/releases/latest). Builds are available for Linux x64, macOS Apple Silicon and Intel, and Windows x64.
+2. Rename the binary to `iconwire` on macOS or Linux, or `iconwire.exe` on Windows. On macOS or Linux, run `chmod +x iconwire`. Move it into a directory on your `PATH`.
+3. Run `iconwire --version` and `iconwire search home`. The first search may download the symbol index.
 
-```bash
-cp iconwire.toml.example iconwire.toml
+For VS Code, also download `iconwire-vscode.vsix` from the same release. Run **Extensions: Install from VSIX…** from the Command Palette and select the file. For Android Studio, download the plugin ZIP and select **Settings → Plugins → gear → Install Plugin from Disk**.
+
+To build the CLI yourself, run `cargo install --path cli --locked` from a source checkout with stable Rust.
+
+## Add an icon to Flutter
+
+In VS Code, open a Dart file, find an icon in the IconWire sidebar, and select **Insert Icon**. IconWire creates the Dart file and adds the import. You can also do this from your Flutter package root with Dart 3.11 or later on `PATH`.
+
+```sh
+iconwire flutter import home --dry-run
+# Apply after reviewing the preview and checking that Git is clean.
+iconwire flutter import home --auto-yes
 ```
 
-Edit `module = ":app"` and paths to match your project. Paths in `app_icons_path` are **module-relative** when `module` is set.
+Use the generated constant from a Dart file directly under `lib/`.
 
-### 2. CLI
+```dart
+import 'package:flutter/widgets.dart';
+import 'iconwire/home.dart';
 
-```bash
-cd cli
-cargo install --path .
+const homeIcon = Icon(home);
 ```
 
-Requires Rust toolchain and network access on first run (downloads fonts + codepoints).
+IconWire registers the local font in `pubspec.yaml` the first time you use a variant. Your app gains no package dependencies. You can choose the file layout, filename casing, and constant casing in [Flutter settings](docs/flutter.md#choose-a-file-layout-and-casing).
 
-### 3. Plugin
+![IconWire in VS Code showing Home search results, an outlined Home preview, and the Insert Icon button](docs/images/vscode-picker.png)
 
-```bash
-cd plugin
-./gradlew buildPlugin
-```
+## Migrate existing icons
 
-Install `plugin/build/distributions/IconWire-0.1.0.zip` via **Settings → Plugins → Install from Disk**.
+In VS Code, open the IconWire sidebar and select the gear → **Migrate Icons…**. In Android Studio, open **Settings → Tools → IconWire → Migrate Icons…**. Choose the source and destination, review the preview, and apply from a clean Git worktree.
 
-Targets **Android Studio 2026.1+** (`sinceBuild 261`). Configure CLI path in **Settings → IconWire** if not on PATH.
+| Source | Destinations |
+| --- | --- |
+| Flutter `Icons.*` or `Symbols.*` from `material_symbols_icons` | Individual Dart files |
+| Compose Material Icons | Kotlin vectors, Android drawable XML, or the `compose-icons` Material Symbols library |
+| Direct Compose `compose-icons` Material Symbols | Kotlin vectors or Android drawable XML for direct `Icon` calls |
+| Material Symbols already wired by IconWire in Compose | Switch between Kotlin vectors, Android drawable XML, and `compose-icons` |
 
-### 4. VS Code
+From the CLI, start with the [Flutter migration guide](docs/flutter.md#migrate-existing-references) or the [Compose migration guide](docs/compose.md#migrate-material-icons). The guides cover project setup, preview commands, and references that need manual attention.
 
-```bash
-cd vscode
-npm install && npm run compile
-```
+## Use IconWire with a coding agent
 
-Open the `vscode/` folder and press **F5** to launch the Extension Development Host, or package with `npx vsce package`. See [vscode/README.md](vscode/README.md).
+Run `iconwire agent --project .` for JSON that describes your project, supported commands, and the arguments to preview and apply changes. Install the bundled skill from a source checkout with `./scripts/install-agent-skill.sh`. [Agent skill](skills/iconwire/SKILL.md) · [CLI JSON contract](skills/iconwire/references/cli-contract.md)
 
-Requires the CLI on PATH. Provides diagnostics, quick-fix migration, and a full Material Symbols browser in the activity bar.
+## Contribute
 
-## Architecture
-
-```
-iconwire/
-├── cli/                        # Rust CLI — scan, import, replace, migrate
-├── plugin/                     # Android Studio plugin — symbol browser + IDE actions
-├── vscode/                     # VS Code extension — diagnostics, quick fixes, symbol browser
-├── fixtures/sample-compose-app/ # Smoke-test fixture project
-└── scripts/smoke-test.sh       # End-to-end CLI verification
-```
-
-Both tools share the same font-first approach: one codepoints file + three variable fonts (~4,200 icons, 4 HTTP requests). Cached at `~/.cache/iconwire/fonts/`.
-
-## CLI commands
-
-```bash
-# Pre-download symbol index + fonts (first run / CI)
-iconwire bootstrap
-
-# Scan for deprecated Icons.* usage
-iconwire scan --project .
-iconwire scan --project . --json          # machine-readable stdout
-
-# Install font + generate AppIcons.kt for specific icons
-iconwire import home favorite --style outlined
-
-# Legacy XML mode
-iconwire import home --xml --style outlined --size 24
-
-# Replace usages (preview, apply, or force)
-iconwire replace Home --dry-run
-iconwire replace --all --import --auto-yes
-iconwire replace --all --force --import
-
-# Full migration pipeline
-iconwire migrate --dry-run
-iconwire migrate --auto-yes          # requires clean git
-iconwire migrate --force
-
-# Refresh symbol index
-iconwire index --refresh
-
-# Export resolved config as JSON (plugin uses this for config parity)
-iconwire config --project .
-iconwire config --export /tmp/iconwire-config.json
-
-# Remove unused ic_* XML drawables (legacy XML imports only)
-iconwire cleanup --apply
-```
-
-For per-icon approval in the terminal:
-
-```bash
-iconwire migrate --interactive
-iconwire replace Home --interactive --import
-```
-
-## Plugin features
-
-### Material Symbols tool window
-- Search 4,000+ icons (shows popular icons until you type)
-- **List / Grid** toggle for browsing symbols
-- Live font preview with style/filled/size filters
-- **Insert at Cursor** — PSI-aware insert with automatic `AppIcons` import
-- **Import & Insert** — runs CLI to install font + generate `AppIcons.kt`, then inserts
-
-### Tools → IconWire
-- **Scan** — table of all usages + deprecated Gradle deps
-- **Replace / Migrate** — Preview, **Step Through** (IDE checklist), Apply, or Force
-- **Cleanup** — remove unused `ic_*` XML files from legacy imports
-- **Refresh Symbol Index**
-
-**Step Through** runs a scan, shows a checklist of every `Icons.*` reference, then applies only the icons you approve — no terminal required.
-
-## Safety modes
-
-| Flag | Behavior |
-|------|----------|
-| `--dry-run` | Preview all changes, write nothing |
-| `--interactive` | Approve each icon in the terminal |
-| `--auto-yes` | Skip prompts; **requires clean git** |
-| `--force` | Skip git check and prompts |
-
-In the plugin, choosing **Force Apply** (or **Force Apply** on the git warning dialog) passes `--force` to the CLI.
-
-## How migration works (font mode)
-
-1. **Scan** — finds `Icons.Filled.Home`, FQN references, and aliased imports (`import …Home` + `Icon(Home)`)
-2. **Install** — copies variable fonts to `res/font/`
-3. **Generate** — writes `AppIcons.kt` with `MaterialSymbol()` composables (FILL axis for filled icons)
-4. **Wire** — `Icons.Filled.Home` → `AppIcons.HomeIcon(filled = true)`
-5. **Cleanup** — removes deprecated `material-icons-*` Gradle dependencies
-
-## Configuration (`iconwire.toml`)
-
-| Key | Purpose |
-|-----|---------|
-| `module` | Gradle module (e.g. `:app`) |
-| `app_icons_path` | Where to write `AppIcons.kt` (module-relative) |
-| `font_dir` / `drawable_dir` | Resource directories |
-| `output_mode` | `"font"` (default) or `"xml"` |
-| `generate_app_icons` | Write `AppIcons.kt` on import/migrate |
-| `icon_mappings` | Override Compose name → symbol name |
-| `ignore_icons` | Skip specific symbols during migration |
-
-## Development
-
-```bash
-# Rust tests + clippy + smoke test
-cd cli && cargo test && cargo clippy -- -D warnings
-./scripts/smoke-test.sh
-
-# Plugin tests + build
-cd plugin && ./gradlew test buildPlugin
-
-# VS Code extension compile
-cd vscode && npm install && npm run compile
-```
-
-CI runs on every push/PR. Tag `v*` to trigger a GitHub Release with the CLI binary and plugin zip.
+See [development and release packaging](docs/development.md) for local tests and builds. For a bug report, include your CLI version, editor or SDK version, and a small example that reproduces the problem. [GitHub issues](https://github.com/bernaferrari/iconwire/issues)
 
 ## License
 
-MIT
+IconWire uses the [MIT License](LICENSE). Google Material Symbols use the Apache License 2.0. [Material Symbols license](cli/flutter_support/MATERIAL_SYMBOLS_LICENSE)

@@ -3,6 +3,7 @@ export interface IconUsage {
   symbol_name: string;
   style: string;
   filled: boolean;
+  auto_mirrored: boolean;
   file: string;
   line: number;
   column: number;
@@ -42,6 +43,7 @@ export interface ProjectConfig {
   app_icons_path?: string;
   font_dir?: string;
   drawable_dir?: string;
+  naming_template?: string;
   output_mode?: string;
   generate_app_icons?: boolean;
   prefer_compose?: boolean;

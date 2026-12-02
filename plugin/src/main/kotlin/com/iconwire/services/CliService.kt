@@ -19,8 +19,6 @@ class CliService(private val project: Project) {
     private val log = Logger.getInstance(CliService::class.java)
     @Volatile
     private var cachedConfig: ProjectConfig? = null
-    private val projectConfig: ProjectConfig
-        get() = cachedConfig ?: ProjectConfig.load(project.basePath).also { cachedConfig = it }
 
     companion object {
         fun getInstance(project: Project): CliService =
@@ -36,12 +34,7 @@ class CliService(private val project: Project) {
     }
 
     private fun baseArgs(): MutableList<String> {
-        val args = mutableListOf("--project", project.basePath ?: ".")
-        projectConfig.module?.let { module ->
-            args.add("--module")
-            args.add(module)
-        }
-        return args
+        return mutableListOf("--project", project.basePath ?: ".")
     }
 
     fun runAsync(vararg args: String): CompletableFuture<CliResult> {
@@ -108,6 +101,7 @@ class CliService(private val project: Project) {
         val settings = IconWireSettings.getInstance()
         val args = mutableListOf(
             "import",
+            "--auto-yes",
             iconName,
             *baseArgs().toTypedArray(),
             "--style", style,
@@ -124,9 +118,13 @@ class CliService(private val project: Project) {
         dryRun: Boolean = false,
         interactive: Boolean = false,
         force: Boolean = false,
+        target: String? = null,
+        source: String? = null,
     ): CompletableFuture<CliResult> {
         val args = mutableListOf("migrate", *baseArgs().toTypedArray())
         if (dryRun) args.add("--dry-run")
+        if (target != null) args.addAll(listOf("--to", target))
+        if (source != null) args.addAll(listOf("--from", source))
         if (interactive) args.add("--interactive")
         if (force) args.add("--force")
         if (!dryRun && !interactive && !force) args.add("--auto-yes")
@@ -158,9 +156,28 @@ class CliService(private val project: Project) {
     fun refreshIndex(): CompletableFuture<CliResult> =
         runAsync("index", "--refresh")
 
-    fun cleanup(apply: Boolean = false): CompletableFuture<CliResult> {
+    fun cleanup(apply: Boolean = false, force: Boolean = false): CompletableFuture<CliResult> {
         val args = mutableListOf("cleanup", *baseArgs().toTypedArray())
-        if (apply) args.add("--apply")
+        if (apply) {
+            args.add("--apply")
+            args.add(if (force) "--force" else "--auto-yes")
+        }
+        return runAsync(*args.toTypedArray())
+    }
+
+    fun switchBackend(
+        backend: String,
+        dryRun: Boolean = false,
+        cleanupSource: Boolean = false,
+        force: Boolean = false,
+    ): CompletableFuture<CliResult> {
+        val args = mutableListOf("switch", backend, *baseArgs().toTypedArray())
+        if (dryRun) {
+            args.add("--dry-run")
+        } else {
+            args.add(if (force) "--force" else "--auto-yes")
+        }
+        if (cleanupSource) args.add("--cleanup-source")
         return runAsync(*args.toTypedArray())
     }
 

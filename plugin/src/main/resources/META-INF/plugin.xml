@@ -1,19 +1,18 @@
 <idea-plugin>
     <id>com.iconwire.plugin</id>
     <name>IconWire</name>
-    <vendor email="hello@iconwire.dev" url="https://github.com/iconwire/iconwire">IconWire</vendor>
+    <vendor url="https://github.com/bernaferrari/iconwire">IconWire</vendor>
 
     <description><![CDATA[
-        <p>Material Symbols browser, one-click import, and migration tools for Android/Compose projects.</p>
-        <p>Migrate deprecated <code>material-icons-*</code> dependencies to local variable fonts
-        with auto-generated <code>AppIcons.kt</code> helpers and safe code wiring.</p>
+        <p>Browse and add Material Symbols in Jetpack Compose and Compose Multiplatform projects.</p>
         <ul>
-            <li>Search 4,000+ Material Symbols via one variable font + codepoints file</li>
-            <li>Live font preview with Outlined / Rounded / Sharp and filled toggle</li>
-            <li>Install font to <code>res/font/</code>, generate <code>AppIcons.kt</code>, insert at cursor</li>
-            <li>Scan &amp; migrate deprecated <code>Icons.Filled.*</code> usages project-wide</li>
+            <li>Search symbols and preview outlined, rounded, sharp, and filled variants.</li>
+            <li>Generate local <code>ImageVector</code> properties and insert their references.</li>
+            <li>Preview migrations from <code>Icons.*</code> and review changes to Gradle dependencies.</li>
+            <li>Choose local Kotlin vectors, Android XML, <code>compose-icons</code>, or variable fonts.</li>
         </ul>
-        <p>Copy <code>iconwire.toml.example</code> to your project root and install the CLI for full functionality.</p>
+        <p>Install the IconWire CLI. Set your target module and paths in <code>iconwire.toml</code>,
+        then open the Material Symbols tool window.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
@@ -51,8 +50,8 @@
                     description="Replace one or all deprecated icons with preview, apply, or force mode"/>
             <action id="IconWire.Migrate"
                     class="com.iconwire.actions.MigrateAction"
-                    text="Migrate All Icons..."
-                    description="Full migration: download, wire, and cleanup"/>
+                    text="Migrate Icons..."
+                    description="Choose a source and destination, then preview the migration"/>
             <action id="IconWire.RefreshIndex"
                     class="com.iconwire.actions.RefreshIndexAction"
                     text="Refresh Symbol Index"
@@ -61,6 +60,10 @@
                     class="com.iconwire.actions.CleanupAction"
                     text="Cleanup Unused Drawables..."
                     description="Find and remove unused ic_* VectorDrawable files"/>
+            <action id="IconWire.SwitchBackend"
+                    class="com.iconwire.actions.SwitchBackendAction"
+                    text="Switch Icon Backend..."
+                    description="Switch AppIcons between local Kotlin vectors, compose-icons, and Android drawables"/>
             <separator/>
             <action id="IconWire.OpenToolWindow"
                     class="com.iconwire.actions.OpenToolWindowAction"

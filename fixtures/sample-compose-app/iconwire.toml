@@ -4,5 +4,5 @@ font_dir = "src/main/res/font"
 default_style = "outlined"
 default_size = 24
 generate_app_icons = true
-output_mode = "font"
+output_mode = "vector"
 remove_deprecated_deps = true

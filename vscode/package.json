@@ -1,19 +1,21 @@
 {
   "name": "iconwire",
   "displayName": "IconWire",
-  "description": "Material Symbols browser and migration tools for Kotlin/Compose — powered by the iconwire CLI",
+  "description": "Browse, insert, and migrate Material Symbols in Flutter and Jetpack Compose.",
   "version": "0.1.0",
   "publisher": "iconwire",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/iconwire/iconwire.git"
+    "url": "https://github.com/bernaferrari/iconwire.git"
   },
-  "homepage": "https://github.com/iconwire/iconwire#readme",
+  "homepage": "https://github.com/bernaferrari/iconwire#readme",
   "bugs": {
-    "url": "https://github.com/iconwire/iconwire/issues"
+    "url": "https://github.com/bernaferrari/iconwire/issues"
   },
   "keywords": [
+    "flutter",
+    "dart",
     "kotlin",
     "compose",
     "material-icons",
@@ -21,7 +23,7 @@
     "android",
     "migration"
   ],
-  "icon": "media/iconwire.svg",
+  "icon": "media/iconwire.png",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -32,6 +34,8 @@
   ],
   "activationEvents": [
     "onLanguage:kotlin",
+    "onLanguage:dart",
+    "workspaceContains:pubspec.yaml",
     "workspaceContains:iconwire.toml"
   ],
   "main": "./out/extension.js",
@@ -39,7 +43,7 @@
     "commands": [
       {
         "command": "iconwire.scan",
-        "title": "IconWire: Scan for Deprecated Icons",
+        "title": "IconWire: Scan for Material Icons",
         "icon": "$(search)"
       },
       {
@@ -48,7 +52,12 @@
       },
       {
         "command": "iconwire.migrate",
-        "title": "IconWire: Migrate All Icons"
+        "title": "IconWire: Migrate Icons…"
+      },
+      {
+        "command": "iconwire.openSettings",
+        "title": "IconWire: Open Settings",
+        "icon": "$(gear)"
       },
       {
         "command": "iconwire.openSymbolBrowser",
@@ -56,20 +65,29 @@
         "icon": "$(symbol-misc)"
       },
       {
+        "command": "iconwire.openFlutterSettings",
+        "title": "IconWire: Open Flutter Settings"
+      },
+      {
         "command": "iconwire.refreshIndex",
-        "title": "IconWire: Refresh Symbol Index"
+        "title": "IconWire: Refresh Symbol Index",
+        "icon": "$(refresh)"
       },
       {
         "command": "iconwire.insertSymbol",
-        "title": "IconWire: Insert Symbol at Cursor"
+        "title": "IconWire: Insert Icon"
       },
       {
         "command": "iconwire.importAndInsert",
-        "title": "IconWire: Import & Insert Symbol"
+        "title": "IconWire: Add Kotlin Icon to Project and Insert"
       },
       {
         "command": "iconwire.cleanup",
         "title": "IconWire: Cleanup Unused ic_* Drawables"
+      },
+      {
+        "command": "iconwire.switchBackend",
+        "title": "IconWire: Switch Icon Backend"
       }
     ],
     "views": {
@@ -101,7 +119,7 @@
         "iconwire.scanOnSave": {
           "type": "boolean",
           "default": true,
-          "description": "Scan Kotlin files for deprecated Icons.* usage on save."
+          "description": "Scan Kotlin and Flutter Dart files for Material Icons usage on save."
         },
         "iconwire.defaultStyle": {
           "type": "string",
@@ -121,10 +139,22 @@
       }
     },
     "menus": {
+      "view/title": [
+        {
+          "command": "iconwire.refreshIndex",
+          "when": "view == iconwire.symbolBrowser",
+          "group": "navigation@1"
+        },
+        {
+          "command": "iconwire.openSettings",
+          "when": "view == iconwire.symbolBrowser",
+          "group": "navigation@2"
+        }
+      ],
       "editor/context": [
         {
           "command": "iconwire.insertSymbol",
-          "when": "editorLangId == kotlin",
+          "when": "editorLangId == kotlin || editorLangId == dart",
           "group": "iconwire@1"
         },
         {
@@ -140,7 +170,7 @@
     "watch": "tsc -watch -p ./",
     "vscode:prepublish": "npm run compile",
     "test": "tsc -p ./ && node --test out/*.test.js",
-    "package": "vsce package",
+    "package": "npx --yes @vscode/vsce@4.1.1 package --no-dependencies",
     "lint": "tsc -p ./ --noEmit"
   },
   "devDependencies": {

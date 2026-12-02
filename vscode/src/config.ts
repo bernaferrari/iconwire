@@ -46,6 +46,24 @@ export function composeNameFromSymbol(symbolName: string): string {
     .join("");
 }
 
+function vectorComposeName(composeName: string, style: string, filled: boolean): string {
+  const normalizedStyle = style.toLowerCase();
+  if (normalizedStyle === "outlined" && filled) {
+    return /^[0-9]/.test(composeName) ? `Icon${composeName}` : composeName;
+  }
+  const variant =
+    normalizedStyle === "rounded"
+      ? filled
+        ? "RoundedFilled"
+        : "Rounded"
+      : normalizedStyle === "sharp"
+        ? filled
+          ? "SharpFilled"
+          : "Sharp"
+        : "Outlined";
+  return `${variant}${composeName}`;
+}
+
 export function insertCode(
   iconName: string,
   style: string,
@@ -55,16 +73,21 @@ export function insertCode(
 ): string {
   const symbolName = resolveSymbolName(iconName, config);
   const composeName = composeNameFromSymbol(symbolName);
-  const fontMode = (config.output_mode ?? "font").toLowerCase() !== "xml";
+  const outputMode = (config.output_mode ?? "vector").toLowerCase();
 
-  if (fontMode) {
-    return filled
-      ? `AppIcons.${composeName}Icon(filled = true)`
-      : `AppIcons.${composeName}Icon()`;
+  if (outputMode === "font") {
+    const name = /^[0-9]/.test(composeName) ? `Icon${composeName}` : composeName;
+    return filled ? `AppIcons.${name}Icon(filled = true)` : `AppIcons.${name}Icon()`;
   }
 
-  const styleLabel = filled ? "filled" : style.toLowerCase();
-  return `painterResource(R.drawable.ic_${symbolName}_${styleLabel}_${size})`;
+  if (outputMode === "vector" || outputMode === "library" || (outputMode === "xml" && config.generate_app_icons !== false)) {
+    return `AppIcons.${vectorComposeName(composeName, style, filled)}`;
+  }
+
+  const styleLabel = filled && style.toLowerCase() === "outlined" ? "filled" : style.toLowerCase() + (filled ? "_filled" : "");
+  const resource = (config.naming_template ?? "ic_{name}_{style}_{size}")
+    .split("{name}").join(symbolName).split("{style}").join(styleLabel).split("{size}").join(String(size));
+  return `painterResource(R.drawable.${resource})`;
 }
 
 export function popularIcons(): string[] {

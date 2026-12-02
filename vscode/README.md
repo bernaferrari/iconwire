@@ -1,72 +1,54 @@
 # IconWire for VS Code
 
-Material Symbols browser, diagnostics, and migration quick-fixes — powered by the [iconwire](../README.md) Rust CLI.
+Browse Material Symbols, insert icons into Flutter or Kotlin files, and preview migrations before changing your project. IconWire uses a separate CLI for project changes.
 
-## Prerequisites
+## Set up
 
-1. Install the CLI:
+1. Download the CLI and `iconwire-vscode.vsix` from the [latest release](https://github.com/bernaferrari/iconwire/releases/latest). Add the CLI to your `PATH` and run `iconwire --version`. [CLI installation](https://github.com/bernaferrari/iconwire#install)
+2. Open **Extensions → More Actions → Install from VSIX** and choose `iconwire-vscode.vsix`. If you have the `code` command, run `code --install-extension iconwire-vscode.vsix` instead.
+3. Open your project folder. For Flutter, use a Flutter SDK with Dart 3.11 or later and run `flutter pub get`. For Compose, copy `iconwire.toml.example` to the Gradle project root as `iconwire.toml` and set the target module and source paths.
+4. Select **IconWire** in the Activity Bar, or run **IconWire: Open Material Symbols Browser** from the Command Palette. The first load may download the index and preview fonts.
 
-```bash
-cd cli
-cargo install --path .
-```
+If the extension cannot find the CLI, set `iconwire.cliPath` to its full path in VS Code settings. The Flutter integration uses `dart` on the extension host's `PATH`. Set `ICONWIRE_DART` in the extension host's environment when you need a specific Dart executable.
 
-2. Add `iconwire.toml` to your project root (copy from `iconwire.toml.example`).
+## Insert a symbol
 
-3. On first use, refresh the symbol index (downloads fonts + codepoints):
+Open a Dart or Kotlin file. Scroll through the catalog or search by name. Choose Outlined, Rounded, or Sharp, then set Fill and the optical size. The optical size changes the glyph design. Set the widget size in your app code.
 
-**Command Palette → IconWire: Refresh Symbol Index**
+- **Flutter.** Select **Insert Icon**. IconWire writes one `const IconData` file per icon under `lib/iconwire/` and adds a relative import to your Dart source. For example, an outlined Home icon can be inserted as `Icon(home)` with `import 'iconwire/home.dart';` from a file directly under `lib/`.
+- **Kotlin.** Use **Insert Icon** for a symbol already in your project. Use **Add to project & insert** to generate the symbol in the configured backend and insert its reference.
 
-## Features
+Adding a new symbol requires a clean Git worktree. Save your edits and commit or stash them before adding the symbol. In Flutter, the first use of a font variant adds a local font entry to `pubspec.yaml`. Run **IconWire: Open Flutter Settings** to set `file_layout`, `file_case`, and `constant_case` in your package's `iconwire.toml`. IconWire adds an import prefix when another import already provides the icon's name.
 
-### Material Symbols browser (activity bar)
-- Search 4,000+ icons with live variable-font preview
-- Outlined / Rounded / Sharp + filled toggle + size
-- **Insert at Cursor** — writes `AppIcons.HomeIcon()` into the active Kotlin file
-- **Import & Insert** — runs `iconwire import` then inserts
+## Migrate existing icons
 
-### Diagnostics + quick fixes
-- Squiggles on deprecated `Icons.*`, FQN, and aliased import usages
-- Lightbulb: **Migrate to Material Symbol** (runs `iconwire replace <Icon> --import`)
-- Warns on deprecated `material-icons-*` Gradle deps and version-catalog entries
+Open the IconWire sidebar and select the gear → **Migrate Icons…**. Select the same command from the Command Palette or the migration link in `iconwire.toml`.
 
-### Commands
-| Command | Action |
-|---------|--------|
-| `IconWire: Scan for Deprecated Icons` | Refresh diagnostics |
-| `IconWire: Preview Full Migration` | `iconwire migrate --dry-run` |
-| `IconWire: Migrate All Icons` | Full migration |
-| `IconWire: Open Material Symbols Browser` | Focus sidebar |
-| `IconWire: Refresh Symbol Index` | Download/update index |
+- In Flutter, choose `Icons.*`, `Symbols.*` from `material_symbols_icons`, or both. IconWire generates individual Dart files and relative imports.
+- In Compose, choose **Compose Material Icons** to migrate to local Kotlin vectors, Android drawable XML, or `compose-icons`. Choose **Material Symbols Library** to move direct `compose-icons` references into local Kotlin or XML. Choose **Generated Material Symbols** to switch icons already wired by IconWire.
+
+Review the proposed changes in **Output → IconWire**. Select **Apply** when your worktree is clean. To preview one icon, run **IconWire: Scan for Material Icons** and open the match's **Quick Fix** menu.
+
+Use **IconWire: Refresh Symbol Index** to refresh the catalog. For Compose projects, **IconWire: Switch Icon Backend** previews or switches between local Kotlin vectors, `compose-icons`, and Android XML. **IconWire: Cleanup Unused ic_* Drawables** scans for unused Android XML resources.
 
 ## Settings
 
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `iconwire.cliPath` | `""` | Path to CLI binary (auto-detected if empty) |
-| `iconwire.scanOnSave` | `true` | Re-scan Kotlin files on save |
-| `iconwire.defaultStyle` | `outlined` | Browser default style |
-| `iconwire.defaultSize` | `24` | Browser default size |
-| `iconwire.preferFilled` | `false` | Browser filled toggle default |
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `iconwire.cliPath` | Empty | Use an explicit path to the CLI. An empty value enables discovery. |
+| `iconwire.scanOnSave` | `true` | Scan Kotlin and Flutter Dart files after a save. |
+| `iconwire.defaultStyle` | `outlined` | Choose the starting style. |
+| `iconwire.defaultSize` | `24` | Choose the starting optical size in dp. |
+| `iconwire.preferFilled` | `false` | Start the picker with Fill enabled. |
 
-## Development
+## Build from source
 
-```bash
+With Node.js 22, run the following from the checkout:
+
+```sh
 cd vscode
-npm install
+npm ci
 npm run compile
 ```
 
-Press **F5** in VS Code to launch the Extension Development Host.
-
-## Architecture
-
-```
-VS Code Extension (TypeScript)
-  ├── diagnostics  ← iconwire scan --export
-  ├── code actions ← iconwire replace <Icon> --import
-  ├── symbol panel ← iconwire index --output + cached fonts
-  └── migrate cmds ← iconwire migrate [--dry-run]
-```
-
-No custom LSP — the Rust CLI is the single source of truth.
+To create an installable package from the `vscode` folder, run `npm run package -- -o iconwire-vscode.vsix`. Install it using **Extensions: Install from VSIX…**. For a live development session, run `code --extensionDevelopmentPath="$PWD"` from the same folder.

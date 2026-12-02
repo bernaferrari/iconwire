@@ -86,7 +86,7 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
     private val statusLabel = JBLabel(" ")
     private val insertBtn = JButton("Insert at Cursor", AllIcons.General.Add)
     private val importBtn = JButton("Import & Insert", AllIcons.Actions.Download)
-    private val importOnlyBtn = JButton("Install Font", AllIcons.Toolbar.AddSlot)
+    private val importOnlyBtn = JButton("Import Only", AllIcons.Toolbar.AddSlot)
 
     @Volatile
     private var displayFilter = IconFilter()
@@ -148,11 +148,9 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
         }, BorderLayout.WEST)
         add(JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply {
             isOpaque = false
-            importOnlyBtn.isFocusable = false
-            importBtn.isFocusable = false
+            add(insertBtn)
             add(importOnlyBtn)
             add(importBtn)
-            add(insertBtn)
         }, BorderLayout.EAST)
     }
 
@@ -262,6 +260,7 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
 
     private fun updateActionButtons() {
         val hasSelection = selectedIcon() != null
+        importOnlyBtn.isEnabled = !busy && hasSelection
         insertBtn.isEnabled = !busy && hasSelection
         importBtn.isEnabled = !busy && hasSelection
     }
@@ -283,6 +282,7 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
                 } else {
                     "No symbols match \"${searchField.text}\""
                 }
+                gridPanel.setEntries(emptyList(), displayFilter)
                 previewPanel.clear()
             }
             else -> {
@@ -295,6 +295,7 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
                 refreshPreview()
             }
         }
+        updateActionButtons()
     }
 
     private fun refreshPreview() {
@@ -313,7 +314,7 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
             if (filter.filled) append(" · filled")
             append(" · ${filter.size}dp")
         }
-        previewPanel.previewCode.text = "U+${selected.codepoint.uppercase()} · ${selected.name}"
+        previewPanel.previewCode.text = projectService.insertCode(selected.name, filter.style, filter.filled, filter.size)
 
         if (glyph != null && symbolFont != null) {
             previewPanel.previewGlyph.text = glyph
@@ -347,36 +348,27 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
     private fun importOnly(onComplete: (Boolean) -> Unit = {}) {
         val icon = selectedIcon() ?: return onComplete(false)
         val filter = currentFilter()
-        setBusy(true, "Installing font & AppIcons…")
+        setBusy(true, "Importing ${icon.name}…")
         cliService.import(icon.name, filter.style.label.lowercase(), filter.filled, filter.size)
             .thenAccept { result ->
                 ApplicationManager.getApplication().invokeLater {
                     if (result.success) {
                         refreshProjectAssets()
-                        statusLabel.text = "Installed ${icon.name} + AppIcons"
+                        statusLabel.text = "Imported ${icon.name}"
                         setBusy(false)
                         onComplete(true)
                     } else {
-                        fallbackFontInstall(filter, result.output, onComplete)
+                        importFailed(result.output, onComplete)
                     }
                 }
             }
     }
 
-    private fun fallbackFontInstall(filter: IconFilter, cliError: String, onComplete: (Boolean) -> Unit) {
-        ApplicationManager.getApplication().executeOnPooledThread {
-            val file = projectService.importFont(filter.style)
-            ApplicationManager.getApplication().invokeLater {
-                statusLabel.text = if (file != null) {
-                    refreshProjectAssets()
-                    "Installed ${file.name} (font only — CLI: $cliError)"
-                } else {
-                    "Install failed: $cliError"
-                }
-                setBusy(false)
-                onComplete(file != null)
-            }
-        }
+    private fun importFailed(cliError: String, onComplete: (Boolean) -> Unit) {
+        statusLabel.text = "Import failed"
+        Messages.showErrorDialog(project, cliError, "IconWire Import Failed")
+        setBusy(false)
+        onComplete(false)
     }
 
     private fun refreshProjectAssets() {
@@ -422,7 +414,6 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
         filterBar.gridToggle.isEnabled = !value
         iconList.isEnabled = !value
         updateActionButtons()
-        importOnlyBtn.isEnabled = !value
         message?.let { statusLabel.text = it }
     }
 

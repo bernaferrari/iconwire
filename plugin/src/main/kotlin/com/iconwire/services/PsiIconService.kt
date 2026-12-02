@@ -13,6 +13,7 @@ data class IconPsiReference(
     val composeName: String,
     val style: String,
     val filled: Boolean,
+    val autoMirrored: Boolean,
     val element: PsiElement,
     val matchText: String,
 )
@@ -21,9 +22,9 @@ data class IconPsiReference(
 class PsiIconService(private val project: Project) {
     companion object {
         private val ICONS_REGEX =
-            Regex("""Icons\.(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)""")
+            Regex("""Icons\.(?:(AutoMirrored)\.)?(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)""")
         private val FQN_REGEX =
-            Regex("""androidx\.compose\.material\.icons\.(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)""")
+            Regex("""androidx\.compose\.material\.icons\.(?:(automirrored)\.)?(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)""")
 
         fun getInstance(project: Project): PsiIconService =
             project.getService(PsiIconService::class.java)
@@ -75,20 +76,23 @@ class PsiIconService(private val project: Project) {
 
     private fun referenceFromText(element: PsiElement, text: String): IconPsiReference? {
         ICONS_REGEX.find(text)?.let { match ->
-            val style = match.groupValues[1]
-            val composeName = match.groupValues[2]
+            val autoMirrored = match.groupValues[1].isNotEmpty()
+            val style = match.groupValues[2]
+            val composeName = match.groupValues[3]
             return IconPsiReference(
                 composeName = composeName,
                 style = style,
                 filled = style == "Filled",
+                autoMirrored = autoMirrored,
                 element = element,
                 matchText = match.value,
             )
         }
 
         FQN_REGEX.find(text)?.let { match ->
-            val pkgStyle = match.groupValues[1]
-            val composeName = match.groupValues[2]
+            val autoMirrored = match.groupValues[1].isNotEmpty()
+            val pkgStyle = match.groupValues[2]
+            val composeName = match.groupValues[3]
             val style = when (pkgStyle.lowercase()) {
                 "filled" -> "Filled"
                 "outlined" -> "Outlined"
@@ -101,6 +105,7 @@ class PsiIconService(private val project: Project) {
                 composeName = composeName,
                 style = style,
                 filled = style == "Filled",
+                autoMirrored = autoMirrored,
                 element = element,
                 matchText = match.value,
             )

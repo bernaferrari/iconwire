@@ -1,9 +1,13 @@
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { IconWireCli } from "./cli";
 import { insertCode, popularIcons } from "./config";
 import { BrowserState, ProjectConfig, SymbolEntry } from "./types";
+import { rankIcons } from "./iconSearch";
+import { describeFlutterSymbol, flutterRoot, insertFlutterSymbol } from "./flutter";
+import { isGitSafetyFailure } from "./safety";
 
 interface WebviewMessage {
   type: string;
@@ -17,7 +21,10 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   private index: SymbolEntry[] = [];
   private config: ProjectConfig = {};
   private state: BrowserState = this.initialBrowserState();
+  private filtersChanged = false;
+  private previewRevision = 0;
   private lastSelection?: SymbolEntry;
+  private visibleIcons: SymbolEntry[] = [];
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -41,12 +48,16 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       ],
     };
 
-    webviewView.webview.html = this.renderHtml(webviewView.webview, fontDir);
     webviewView.webview.onDidReceiveMessage((message: WebviewMessage) => {
       void this.handleMessage(message);
     });
+    webviewView.webview.html = this.renderHtml(webviewView.webview, fontDir);
 
-    void this.bootstrap();
+
+  }
+
+  updateEditorPreview(): void {
+    if (this.lastSelection) this.postPreview(this.lastSelection);
   }
 
   async refresh(): Promise<void> {
@@ -98,11 +109,11 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   private async bootstrap(refresh = false): Promise<void> {
     const cli = this.getCli();
     if (!cli) {
-      this.post({ type: "status", message: "Open a workspace folder first." });
+      this.post({ type: "status", kind: "error", message: "Open a workspace folder to browse symbols." });
       return;
     }
 
-    this.post({ type: "status", message: "Loading Material Symbols…" });
+    this.post({ type: "status", kind: "loading", message: "Loading Material Symbols…" });
 
     const [index, config] = await Promise.all([
       cli.indexExport(refresh),
@@ -111,40 +122,60 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
 
     if (config) {
       this.config = config;
-      this.applyEditorDefaults(config);
+      if (!refresh && !this.filtersChanged) { this.applyEditorDefaults(config); }
     }
 
+    this.post({ type: "defaults", ...this.state });
     if (index?.icons?.length) {
       this.index = index.icons;
-      this.postIcons(this.filteredIcons());
-      this.post({
-        type: "status",
-        message: `${index.icons.length.toLocaleString()} symbols loaded`,
-      });
+      this.updateResults();
+      if (this.lastSelection) { this.postPreview(this.lastSelection); }
+      this.postResultCount();
     } else {
       this.post({
         type: "status",
-        message: "No symbol index found. Run “Refresh Symbol Index”.",
+        kind: "error",
+        message: "No symbol index found yet.",
       });
     }
   }
 
   private async handleMessage(message: WebviewMessage): Promise<void> {
     switch (message.type) {
+      case "ready":
+        await this.bootstrap();
+        break;
       case "search":
         this.state.query = String(message.query ?? "");
-        this.postIcons(this.filteredIcons());
+        this.updateResults();
+        if (this.index.length) { this.postResultCount(); }
         break;
       case "filter":
-        this.state.style = (message.style as BrowserState["style"]) ?? "outlined";
+        if (message.style !== "outlined" && message.style !== "rounded" && message.style !== "sharp") { return; }
+        this.filtersChanged = true;
+        this.state.style = message.style;
         this.state.filled = Boolean(message.filled);
-        this.state.size = Number(message.size ?? 24);
-        this.postIcons(this.filteredIcons());
-        break;
-      case "select":
-        this.lastSelection = this.index.find((e) => e.name === message.name);
+        const size = Number(message.size);
+        this.state.size = Number.isFinite(size) ? Math.max(20, Math.min(48, size)) : 24;
         if (this.lastSelection) {
           this.postPreview(this.lastSelection);
+        }
+        this.updateResults();
+        break;
+      case "select":
+        this.lastSelection = this.visibleIcons.find((e) => e.name === message.name);
+        if (this.lastSelection) {
+          this.postPreview(this.lastSelection);
+        }
+        break;
+      case "deselect":
+        this.lastSelection = undefined;
+        this.post({ type: "clearPreview" });
+        break;
+      case "copy":
+        if (typeof message.code === "string" && message.code) {
+          await vscode.env.clipboard.writeText(message.code);
+          this.post({ type: "status", kind: "toast", message: "Copied to clipboard" });
         }
         break;
       case "insert":
@@ -159,27 +190,45 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  private updateResults(): void {
+    this.visibleIcons = this.filteredIcons();
+    const selectedName = this.lastSelection?.name;
+    this.lastSelection = this.visibleIcons.find((icon) => icon.name === selectedName);
+    if (!this.lastSelection) {
+      this.post({ type: "clearPreview" });
+    }
+    this.postIcons(this.visibleIcons);
+  }
+
+  private postResultCount(): void {
+    const count = this.visibleIcons.length;
+    const message = this.state.query.trim()
+      ? `${count.toLocaleString()} ${count === 1 ? "result" : "results"}`
+      : `${this.index.length.toLocaleString()} symbols loaded`;
+    this.post({ type: "status", kind: "count", message });
+  }
+
   private filteredIcons(): SymbolEntry[] {
     const query = this.state.query.trim().toLowerCase();
     if (!query) {
       const popular = new Set(popularIcons());
-      const curated = this.index.filter((icon) => popular.has(icon.name));
-      return (curated.length > 0 ? curated : this.index.slice(0, 48)).slice(0, 200);
+      return [
+        ...this.index.filter((icon) => popular.has(icon.name)),
+        ...this.index.filter((icon) => !popular.has(icon.name)),
+      ];
     }
-    return this.index
-      .filter((icon) => icon.name.includes(query))
-      .slice(0, 200);
+    return rankIcons(this.index, query);
   }
 
   private postPreview(entry: SymbolEntry): void {
-    const code = insertCode(
-      entry.name,
-      this.state.style,
-      this.state.filled,
-      this.state.size,
-      this.config,
-    );
-    this.post({
+    const revision = ++this.previewRevision;
+    const active = vscode.window.activeTextEditor?.document;
+    const root = flutterRoot(active);
+    const target = active?.languageId === "kotlin" ? "kotlin" : active && root ? "flutter" : undefined;
+    const code = root
+      ? ""
+      : insertCode(entry.name, this.state.style, this.state.filled, this.state.size, this.config);
+    const preview = {
       type: "preview",
       name: entry.name,
       codepoint: entry.codepoint,
@@ -188,12 +237,26 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       style: this.state.style,
       filled: this.state.filled,
       size: this.state.size,
-    });
+      target,
+    };
+    this.post(preview);
+    if (root) {
+      void describeFlutterSymbol(root, entry.name, this.state).then((description) => {
+        if (revision === this.previewRevision && this.lastSelection?.name === entry.name) {
+          this.post({ ...preview, code: description });
+        }
+      }, () => undefined);
+    }
   }
 
   private postIcons(icons: SymbolEntry[]): void {
+    const popular = this.state.query.trim() ? new Set<string>() : new Set(popularIcons());
+    let popularCount = 0;
+    while (popularCount < icons.length && popular.has(icons[popularCount].name)) popularCount++;
     this.post({
       type: "icons",
+      popularCount,
+      total: this.index.length,
       icons: icons.map((icon) => ({
         name: icon.name,
         codepoint: icon.codepoint,
@@ -211,40 +274,68 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     const entry = this.lastSelection;
     const cli = this.getCli();
     const editor = vscode.window.activeTextEditor;
+    if (entry && editor?.document.languageId === "dart") {
+      const root = flutterRoot(editor.document);
+      if (!root) {
+        vscode.window.showWarningMessage("Open a Dart file in a Flutter package to insert a symbol.");
+        return;
+      }
+      const code = await insertFlutterSymbol(editor, root, entry.name, { ...this.state });
+      if (code) this.post({ type: "status", kind: "toast", message: `Inserted ${code}` });
+      return;
+    }
     if (!entry || !cli || !editor || editor.document.languageId !== "kotlin") {
       vscode.window.showWarningMessage(
-        "Select a symbol and open a Kotlin file to insert.",
+        "Select a symbol and open a Kotlin or Flutter Dart file to insert.",
       );
       return;
     }
 
+    const { style, filled, size } = this.state;
     if (withImport) {
-      await vscode.window.withProgress(
+      const imported = await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: `Importing ${entry.name}…`,
+          title: `Adding ${entry.name.replaceAll("_", " ")} to your project…`,
         },
         async () => {
           const result = await cli.importIcon(
             entry.name,
-            this.state.style,
-            this.state.filled,
-            this.state.size,
+            style,
+            filled,
+            size,
           );
           if (!result.success) {
-            vscode.window.showErrorMessage(
-              `Import failed: ${result.stderr || result.stdout}`,
-            );
+            const detail = result.stderr || result.stdout;
+            if (isGitSafetyFailure(detail)) {
+              const action = await vscode.window.showWarningMessage(
+                "Adding this icon updates Kotlin project files. Commit or stash your changes in Source Control and try again.",
+                "Open Source Control",
+              );
+              if (action === "Open Source Control") await vscode.commands.executeCommand("workbench.view.scm");
+            } else {
+              vscode.window.showErrorMessage(`Could not add the icon to your project. ${detail}`);
+            }
           }
+          return result.success;
         },
       );
+      if (!imported) {
+        return;
+      }
     }
 
+    const currentConfig = await cli.exportConfig();
+    if (!currentConfig) {
+      vscode.window.showErrorMessage("Unable to read IconWire configuration.");
+      return;
+    }
+    this.config = currentConfig;
     const code = insertCode(
       entry.name,
-      this.state.style,
-      this.state.filled,
-      this.state.size,
+      style,
+      filled,
+      size,
       this.config,
     );
 
@@ -252,11 +343,15 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       builder.insert(editor.selection.active, code);
     });
 
-    if (success && code.startsWith("AppIcons.")) {
+    if (!success) {
+      vscode.window.showErrorMessage("Unable to insert the icon into the editor.");
+      return;
+    }
+    if (code.startsWith("AppIcons.")) {
       await this.ensureAppIconsImport(editor);
     }
 
-    this.post({ type: "status", message: `Inserted ${code}` });
+    this.post({ type: "status", kind: "toast", message: `Inserted ${code}` });
   }
 
   private async ensureAppIconsImport(
@@ -293,7 +388,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       return null;
     }
 
-    const module = (config.module ?? ":app").replace(/^:/, "");
+    const module = (config.module ?? ":app").split(":").filter(Boolean).join(path.sep);
     const appIconsPath = path.join(
       workspace,
       module,
@@ -330,7 +425,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       sharp: this.fontUri(webview, fontDir, "MaterialSymbolsSharp[FILL,GRAD,opsz,wght].ttf"),
     };
 
-    const nonce = String(Date.now());
+    const nonce = crypto.randomBytes(16).toString("base64");
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -342,33 +437,81 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   <title>Material Symbols</title>
 </head>
 <body>
-  <div class="toolbar">
-    <input id="search" type="search" placeholder="Search 4,000+ symbols…" />
-    <div class="filters">
-      <select id="style">
-        <option value="outlined">Outlined</option>
-        <option value="rounded">Rounded</option>
-        <option value="sharp">Sharp</option>
-      </select>
-      <label><input id="filled" type="checkbox" /> Filled</label>
-      <input id="size" type="number" min="20" max="48" step="4" value="24" />
-      <button id="refresh">Refresh</button>
+  <div id="progress" class="progress" hidden></div>
+  <header class="toolbar">
+    <div class="search">
+      <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.02 10.73a5 5 0 1 1 .7-.7l3.63 3.62-.7.7-3.63-3.62ZM6.5 10.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>
+      <input id="search" aria-label="Search symbols" type="search" placeholder="Search symbols" spellcheck="false" autocomplete="off" />
+      <button id="clear" class="icon-button" type="button" aria-label="Clear search" title="Clear search" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 8.7 3.65 3.65.7-.7L8.7 8l3.65-3.65-.7-.7L8 7.3 4.35 3.65l-.7.7L7.3 8l-3.65 3.65.7.7L8 8.7Z"/></svg>
+      </button>
     </div>
-    <div id="status" class="status"></div>
-  </div>
-  <div class="layout">
-    <div id="grid" class="grid"></div>
-    <aside class="preview">
-      <div id="glyph" class="glyph">◌</div>
-      <h2 id="name">Select an icon</h2>
-      <p id="meta"></p>
-      <code id="code"></code>
-      <div class="actions">
-        <button id="insert">Insert at Cursor</button>
-        <button id="importInsert">Import &amp; Insert</button>
+    <div class="controls">
+      <div id="style" class="segmented" role="radiogroup" aria-label="Symbol style">
+        <button type="button" role="radio" data-value="outlined" aria-checked="true">Outlined</button>
+        <button type="button" role="radio" data-value="rounded" aria-checked="false">Rounded</button>
+        <button type="button" role="radio" data-value="sharp" aria-checked="false">Sharp</button>
       </div>
-    </aside>
+      <button id="filled" class="chip" type="button" aria-pressed="false" title="Use the filled variant">
+        <svg class="fill-off" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0Z"/></svg>
+        <svg class="fill-on" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/></svg>
+        Fill
+      </button>
+      <label class="chip select-chip" title="Optical size: tunes stroke weight and detail for the size it will be shown at">
+        <span>Optical size</span>
+        <span id="sizeValue" class="chip-value" aria-hidden="true">24dp</span>
+        <select id="size" aria-label="Optical size">
+          <option value="20">20dp</option>
+          <option value="24">24dp</option>
+          <option value="28">28dp</option>
+          <option value="32">32dp</option>
+          <option value="36">36dp</option>
+          <option value="40">40dp</option>
+          <option value="44">44dp</option>
+          <option value="48">48dp</option>
+        </select>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.7 3.65 6.35l.7-.7L8 9.29l3.65-3.64.7.7L8 10.71Z"/></svg>
+      </label>
+    </div>
+  </header>
+  <div class="results-pane">
+  <main id="results" class="results">
+    <div id="summary" class="summary" role="status" aria-live="polite"></div>
+    <div id="grid" class="grid" aria-label="Symbols"></div>
+    <div id="empty" class="empty" hidden>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.02 10.73a5 5 0 1 1 .7-.7l3.63 3.62-.7.7-3.63-3.62ZM6.5 10.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>
+      <p id="emptyTitle" class="empty-title"></p>
+      <p id="emptyBody" class="empty-body"></p>
+      <button id="emptyAction" class="button secondary" type="button" hidden>Refresh symbol index</button>
+    </div>
+  </main>
+  <input id="catalogScroll" class="catalog-scroll" type="range" min="0" value="0"
+    aria-label="Scroll symbols" aria-controls="results" hidden />
   </div>
+  <footer id="detail" class="detail" hidden>
+    <div class="detail-head">
+      <div id="glyph" class="detail-glyph g" aria-hidden="true"></div>
+      <div class="detail-text">
+        <h2 id="name"></h2>
+        <p id="meta"></p>
+      </div>
+      <button id="deselect" class="icon-button" type="button" aria-label="Close details" title="Close (Esc)">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 8.7 3.65 3.65.7-.7L8.7 8l3.65-3.65-.7-.7L8 7.3 4.35 3.65l-.7.7L7.3 8l-3.65 3.65.7.7L8 8.7Z"/></svg>
+      </button>
+    </div>
+    <div class="snippet">
+      <code id="code"></code>
+      <button id="copy" class="icon-button" type="button" aria-label="Copy code" title="Copy code">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4V2.5A1.5 1.5 0 0 1 5.5 1h7A1.5 1.5 0 0 1 14 2.5v7a1.5 1.5 0 0 1-1.5 1.5H11v1.5A1.5 1.5 0 0 1 9.5 14h-7A1.5 1.5 0 0 1 1 12.5v-7A1.5 1.5 0 0 1 2.5 4H4Zm1 0h4.5A1.5 1.5 0 0 1 11 5.5V10h1.5a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.5-.5h-7a.5.5 0 0 0-.5.5V4ZM2.5 5a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.5-.5h-7Z"/></svg>
+      </button>
+    </div>
+    <div class="actions" hidden>
+      <button id="insert" class="button primary" type="button" disabled>Insert Icon</button>
+      <button id="importInsert" class="button secondary" type="button" hidden disabled>Add to project &amp; insert</button>
+    </div>
+    <p id="actionHint" class="hint" hidden>Open a Kotlin or Flutter Dart file to insert this icon.</p>
+  </footer>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script nonce="${nonce}">
     window.ICONWIRE_FONTS = ${JSON.stringify(fontUris)};
   </script>
@@ -383,9 +526,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     fileName: string,
   ): string | null {
     const fullPath = path.join(fontDir, fileName);
-    if (!fs.existsSync(fullPath)) {
-      return null;
-    }
+    if (!fontDir) { return null; }
     return webview.asWebviewUri(vscode.Uri.file(fullPath)).toString();
   }
 }
@@ -397,4 +538,3 @@ function codepointToChar(codepoint: string): string {
   }
   return String.fromCodePoint(value);
 }
-

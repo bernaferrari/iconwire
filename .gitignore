@@ -19,3 +19,5 @@ plugin/out/
 # OS
 .DS_Store
 Thumbs.db
+# Dart and Flutter
+.dart_tool/

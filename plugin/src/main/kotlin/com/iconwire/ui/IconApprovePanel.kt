@@ -38,9 +38,9 @@ class IconApprovePanel(groups: List<IconGroup>) : JPanel(BorderLayout()) {
         add(JBScrollPane(listPanel).apply { border = JBUI.Borders.emptyTop(8) }, BorderLayout.SOUTH)
     }
 
-    fun approvedComposeNames(groups: List<IconGroup>): List<String> =
+    fun approvedReferences(groups: List<IconGroup>): List<String> =
         groups.filterIndexed { index, _ -> checkboxes[index].isSelected }
-            .map { it.composeName }
+            .map { it.matchText }
             .distinct()
 
     private fun buildLabel(group: IconGroup): String =

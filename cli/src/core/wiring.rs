@@ -4,13 +4,16 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::core::scanner::IconUsage;
+use crate::core::app_icons::asset_compose_name;
+use crate::core::scanner::{mask_kotlin_non_code, IconUsage};
+use crate::core::symbols::OutputMode;
 
 pub struct WiringEngine {
-    replacement_map: HashMap<String, String>,
+    prefer_compose: bool,
+    codepoints: HashMap<String, String>,
     usages: Vec<IconUsage>,
     use_app_icons: bool,
-    font_mode: bool,
+    output_mode: OutputMode,
     app_icons_package: Option<String>,
 }
 
@@ -26,49 +29,24 @@ pub struct FileChange {
     pub path: PathBuf,
     pub occurrences: Vec<OccurrenceChange>,
     pub new_content: String,
+    pub(crate) original_content: String,
 }
 
 impl WiringEngine {
     pub fn from_usages(
         usages: &[IconUsage],
         use_app_icons: bool,
-        font_mode: bool,
+        output_mode: OutputMode,
         prefer_compose: bool,
         codepoints: &HashMap<String, String>,
         app_icons_package: Option<String>,
     ) -> Self {
-        let mut replacement_map = HashMap::new();
-        for usage in usages {
-            let key = usage.match_text.clone();
-            let value = if use_app_icons {
-                if font_mode {
-                    if usage.filled {
-                        format!("AppIcons.{}Icon(filled = true)", usage.compose_name)
-                    } else {
-                        format!("AppIcons.{}Icon", usage.compose_name)
-                    }
-                } else {
-                    format!("AppIcons.{}", usage.compose_name)
-                }
-            } else if font_mode && prefer_compose {
-                let glyph = codepoints
-                    .get(&usage.symbol_name)
-                    .and_then(|hex| crate::core::font::kotlin_unicode_literal(hex).ok())
-                    .unwrap_or_else(|| "\"\"".into());
-                format!("MaterialSymbol({glyph}, ")
-            } else {
-                format!(
-                    "painterResource(R.drawable.{})",
-                    usage.suggested_drawable
-                )
-            };
-            replacement_map.entry(key).or_insert(value);
-        }
         Self {
-            replacement_map,
+            prefer_compose,
+            codepoints: codepoints.clone(),
             usages: usages.to_vec(),
             use_app_icons,
-            font_mode,
+            output_mode,
             app_icons_package,
         }
     }
@@ -79,91 +57,155 @@ impl WiringEngine {
         content: &str,
         filter: Option<&HashSet<String>>,
     ) -> (String, Vec<OccurrenceChange>) {
-        self.transform_content(content, filter)
+        self.transform_content(content, None, filter)
+            .expect("scan matches preview input")
     }
 
     fn transform_content(
         &self,
         content: &str,
+        path: Option<&Path>,
         filter: Option<&HashSet<String>>,
-    ) -> (String, Vec<OccurrenceChange>) {
+    ) -> Result<(String, Vec<OccurrenceChange>)> {
+        let mut selected: Vec<_> = self
+            .usages
+            .iter()
+            .filter(|u| {
+                path.is_none_or(|p| u.file == p) && filter.is_none_or(|f| f.contains(&u.match_text))
+            })
+            .collect();
+        selected.sort_by_key(|u| std::cmp::Reverse((u.line, u.column)));
+        let mut updated = content.to_owned();
         let mut occurrences = Vec::new();
-        let mut new_content = content.to_string();
-
-        if self.use_app_icons && self.font_mode {
-            new_content = rewrite_icon_wrapper_calls(&new_content, &self.usages, filter);
-        }
-
-        let mut keys: Vec<&String> = self.replacement_map.keys().collect();
-        keys.sort_by_key(|k| std::cmp::Reverse(k.len()));
-
-        for key in keys {
-            if let Some(f) = filter {
-                if !f.contains(key.as_str()) {
-                    continue;
-                }
-            }
-            let replacement = match self.replacement_map.get(key) {
-                Some(r) => r,
-                None => continue,
+        let line_starts: Vec<_> = std::iter::once(0)
+            .chain(content.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        let masked = mask_kotlin_non_code(content);
+        let icon_call = Regex::new(r"\bIcon\s*\(\s*(?:imageVector\s*=\s*)?$")?;
+        let vector_argument = Regex::new(r"\bimageVector\s*=\s*$")?;
+        let named_argument = Regex::new(r"^\s*[\w`]+\s*=")?;
+        let mut last_start = content.len();
+        for usage in selected {
+            let mismatch = || {
+                format!(
+                    "Source changed at {}:{}:{}. Rescan before applying.",
+                    usage.file.display(),
+                    usage.line,
+                    usage.column
+                )
             };
-
-            if !(self.use_app_icons && self.font_mode) {
-                let icon_call = format!("Icon({key},");
-                if new_content.contains(&icon_call) {
-                    let icon_replacement = if replacement.contains('(') {
-                        format!("{replacement}, ")
-                    } else {
-                        format!("{replacement}(")
-                    };
-                    record_replacements(
-                        content,
-                        &mut new_content,
-                        &icon_call,
-                        &icon_replacement,
-                        &mut occurrences,
-                    );
+            let line_start = *line_starts
+                .get(usage.line.saturating_sub(1))
+                .with_context(mismatch)?;
+            let line = content[line_start..].split('\n').next().unwrap_or_default();
+            let column = line
+                .char_indices()
+                .nth(usage.column.saturating_sub(1))
+                .with_context(mismatch)?
+                .0;
+            let match_start = line_start + column;
+            anyhow::ensure!(
+                masked[match_start..].starts_with(&usage.match_text),
+                "{}",
+                mismatch()
+            );
+            let mut start = match_start;
+            let mut end = start + usage.match_text.len();
+            // An imported property can be reported with its surrounding call or named argument.
+            if usage.match_text.contains('(') || usage.match_text.contains('=') {
+                start += usage
+                    .match_text
+                    .rfind(&usage.compose_name)
+                    .with_context(mismatch)?;
+                end = start + usage.compose_name.len();
+            }
+            let property = asset_compose_name(
+                &usage.compose_name,
+                usage.icon_style,
+                usage.filled,
+                usage.auto_mirrored,
+                self.output_mode,
+            );
+            let mut replacement = if self.use_app_icons {
+                format!("AppIcons.{property}")
+            } else {
+                format!("painterResource(R.drawable.{})", usage.suggested_drawable)
+            };
+            if self.output_mode == OutputMode::Xml {
+                if let Some(argument) = vector_argument
+                    .find(&masked[..start])
+                    .filter(|argument| is_icon_argument(&masked[..argument.start()]))
+                {
+                    start = argument.start();
+                    replacement = format!("painter = {replacement}");
                 }
-                if let Ok(re) = Regex::new(&format!(r"Icon\s*\(\s*{}\s*,", regex::escape(key))) {
-                    let icon_replacement = if replacement.contains('(') {
-                        format!("{replacement}, ")
-                    } else {
-                        format!("{replacement}(")
-                    };
-                    let positions: Vec<(usize, usize)> = re
-                        .find_iter(&new_content)
-                        .map(|m| (m.start(), m.end()))
-                        .collect();
-                    for (start, end) in positions.into_iter().rev() {
-                        record_one(
-                            content,
-                            &mut new_content,
-                            start,
-                            end,
-                            &icon_replacement,
-                            &mut occurrences,
-                        );
+            } else if self.output_mode == OutputMode::Font
+                && (self.use_app_icons || self.prefer_compose)
+            {
+                let wrapper = icon_call.find(&masked[..start]).with_context(|| format!("Font mode needs an Icon call at {}:{}. Use vector mode for ImageVector values.", usage.file.display(), usage.line))?;
+                start = wrapper.start();
+                let mut args = Vec::new();
+                let function = if self.use_app_icons {
+                    format!("AppIcons.{property}Icon")
+                } else {
+                    let glyph = self
+                        .codepoints
+                        .get(&usage.symbol_name)
+                        .map(|v| crate::core::font::kotlin_unicode_literal(v))
+                        .transpose()?
+                        .unwrap_or_default();
+                    args.push(format!("\"{glyph}\""));
+                    "MaterialSymbol".to_owned()
+                };
+                if usage.filled {
+                    args.push("filled = true".into());
+                }
+                if usage.auto_mirrored {
+                    args.push("autoMirrored = true".into());
+                }
+                let remainder = &content[end..];
+                let tail = remainder.trim_start();
+                if let Some(rest) = tail.strip_prefix(',') {
+                    end += remainder.len() - rest.len();
+                    replacement = format!("{function}({}", args.join(", "));
+                    if !args.is_empty() {
+                        replacement.push_str(", ");
                     }
+                    if !rest.trim_start().starts_with(')') && !named_argument.is_match(rest) {
+                        replacement.push_str("contentDescription = ");
+                    }
+                } else {
+                    anyhow::ensure!(
+                        tail.starts_with(')'),
+                        "Unsupported Icon argument at {}:{}",
+                        usage.file.display(),
+                        usage.line
+                    );
+                    replacement = format!("{function}({}", args.join(", "));
                 }
             }
-
-            record_replacements(
-                content,
-                &mut new_content,
-                key.as_str(),
-                replacement,
-                &mut occurrences,
+            anyhow::ensure!(
+                end <= last_start,
+                "Overlapping icon references at {}:{}",
+                usage.file.display(),
+                usage.line
             );
+            occurrences.push(OccurrenceChange {
+                line: usage.line,
+                old_text: content[start..end].into(),
+                new_text: replacement.clone(),
+            });
+            updated.replace_range(start..end, &replacement);
+            last_start = start;
         }
-
-        new_content = fix_icon_call_arguments(&new_content);
-        if self.use_app_icons {
-            new_content = crate::core::imports::fix_kotlin_imports(
-                &new_content,
+        if self.use_app_icons && !occurrences.is_empty() {
+            updated = crate::core::imports::fix_kotlin_imports(
+                &updated,
                 self.app_icons_package.as_deref(),
             );
         }
-        (new_content, occurrences)
+        occurrences.reverse();
+        Ok((updated, occurrences))
     }
 
     pub fn preview_file(
@@ -174,7 +216,7 @@ impl WiringEngine {
         let content = fs::read_to_string(path)
             .with_context(|| format!("Failed to read {}", path.display()))?;
 
-        let (new_content, occurrences) = self.transform_content(&content, filter);
+        let (new_content, occurrences) = self.transform_content(&content, Some(path), filter)?;
 
         if content == new_content {
             return Ok(None);
@@ -182,6 +224,7 @@ impl WiringEngine {
 
         Ok(Some(FileChange {
             path: path.to_path_buf(),
+            original_content: content,
             occurrences,
             new_content,
         }))
@@ -236,122 +279,33 @@ impl WiringEngine {
     }
 }
 
-fn rewrite_icon_wrapper_calls(
-    content: &str,
-    usages: &[IconUsage],
-    filter: Option<&HashSet<String>>,
-) -> String {
-    let mut result = content.to_string();
+/// Check whether the next token starts an argument directly inside an Icon call.
+pub(crate) fn is_icon_argument(prefix: &str) -> bool {
+    let prefix = prefix.trim_end();
+    if !prefix.ends_with(['(', ',']) {
+        return false;
+    }
 
-    for usage in usages {
-        if let Some(f) = filter {
-            if !f.contains(usage.match_text.as_str()) {
-                continue;
+    let mut closers = Vec::new();
+    for (offset, token) in prefix.char_indices().rev() {
+        match token {
+            ')' => closers.push('('),
+            ']' => closers.push('['),
+            '}' => closers.push('{'),
+            '(' | '[' | '{' if closers.last() == Some(&token) => {
+                closers.pop();
             }
-        }
-
-        let replacement = if usage.filled {
-            format!("AppIcons.{}Icon(filled = true, ", usage.compose_name)
-        } else {
-            format!("AppIcons.{}Icon(", usage.compose_name)
-        };
-
-        if usage.match_text.starts_with("Icon(") {
-            if let Ok(re) = Regex::new(&format!(
-                r"Icon\s*\(\s*{}\s*,",
-                regex::escape(&usage.compose_name)
-            )) {
-                result = re.replace_all(&result, replacement.as_str()).to_string();
+            '(' if closers.is_empty() => {
+                let callee = prefix[..offset].trim_end();
+                return callee.strip_suffix("Icon").is_some_and(|head| {
+                    !head.ends_with(|ch: char| ch.is_alphanumeric() || ch == '_' || ch == '`')
+                });
             }
-            continue;
-        }
-
-        let escaped = regex::escape(&usage.match_text);
-        let patterns = [
-            format!(r"(?s)Icon\s*\(\s*{escaped}\s*,"),
-            format!(r"(?s)Icon\s*\(\s*imageVector\s*=\s*{escaped}\s*,"),
-        ];
-        for pattern in patterns {
-            if let Ok(re) = Regex::new(&pattern) {
-                result = re.replace_all(&result, replacement.as_str()).to_string();
-            }
+            '(' | '[' | '{' => return false,
+            _ => {}
         }
     }
-
-    result
-}
-
-fn fix_icon_call_arguments(content: &str) -> String {
-    let patterns = [
-        (
-            Regex::new(r#"AppIcons\.(\w+)Icon\(\s*"([^"]*)"\s*\)"#).unwrap(),
-            r#"AppIcons.${1}Icon(contentDescription = "$2")"#,
-        ),
-        (
-            Regex::new(r#"AppIcons\.(\w+)Icon\(\s*"([^"]*)"\s*,"#).unwrap(),
-            r#"AppIcons.${1}Icon(contentDescription = "$2","#,
-        ),
-        (
-            Regex::new(r#"AppIcons\.(\w+)Icon\(\s*contentDescription\s*=\s*null\s*\)"#).unwrap(),
-            r#"AppIcons.${1}Icon()"#,
-        ),
-        (
-            Regex::new(r#"MaterialSymbol\((\\u[0-9A-Fa-f]{4}),\s*"([^"]*)"\s*\)"#).unwrap(),
-            r#"MaterialSymbol($1, contentDescription = "$2")"#,
-        ),
-        (
-            Regex::new(r#"MaterialSymbol\((\\u[0-9A-Fa-f]{4}),\s*"([^"]*)"\s*,"#).unwrap(),
-            r#"MaterialSymbol($1, contentDescription = "$2","#,
-        ),
-    ];
-
-    let mut result = content.to_string();
-    for (re, replacement) in patterns {
-        result = re.replace_all(&result, replacement).to_string();
-    }
-    result
-}
-
-fn record_one(
-    original: &str,
-    content: &mut String,
-    start: usize,
-    end: usize,
-    to: &str,
-    occurrences: &mut Vec<OccurrenceChange>,
-) {
-    let from = &content[start..end];
-    let line = original.get(..start).unwrap_or(original).matches('\n').count() + 1;
-    occurrences.push(OccurrenceChange {
-        line,
-        old_text: from.to_string(),
-        new_text: to.to_string(),
-    });
-    content.replace_range(start..end, to);
-}
-
-fn record_replacements(
-    original: &str,
-    content: &mut String,
-    from: &str,
-    to: &str,
-    occurrences: &mut Vec<OccurrenceChange>,
-) {
-    if !content.contains(from) {
-        return;
-    }
-    let mut search_from = 0;
-    while let Some(rel_pos) = content[search_from..].find(from) {
-        let pos = search_from + rel_pos;
-        let line = original.get(..pos).unwrap_or(original).matches('\n').count() + 1;
-        occurrences.push(OccurrenceChange {
-            line,
-            old_text: from.to_string(),
-            new_text: to.to_string(),
-        });
-        search_from = pos + from.len();
-    }
-    *content = content.replace(from, to);
+    false
 }
 
 #[cfg(test)]
@@ -361,16 +315,64 @@ mod tests {
     use crate::core::scanner::Scanner;
 
     fn engine_for(content: &str) -> WiringEngine {
+        engine_for_mode(content, OutputMode::Font)
+    }
+
+    fn engine_for_mode(content: &str, output_mode: OutputMode) -> WiringEngine {
         let scanner = Scanner::new().unwrap();
         let usages = scanner.scan_content(content, &Config::default());
         WiringEngine::from_usages(
             &usages,
             true,
-            true,
+            output_mode,
             true,
             &HashMap::new(),
             Some("com.example.ui.icons".to_string()),
         )
+    }
+
+    #[test]
+    fn vector_mode_preserves_icon_call_and_image_vector_parameter() {
+        let input = r#"Icon(imageVector = Icons.Filled.Home, contentDescription = "Home")"#;
+        let engine = engine_for_mode(input, OutputMode::Vector);
+        let (output, _) = engine.preview_content(input, None);
+        assert!(
+            output.contains(r#"Icon(imageVector = AppIcons.Home, contentDescription = "Home")"#)
+        );
+        assert!(!output.contains("AppIcons.Home("));
+    }
+
+    #[test]
+    fn xml_mode_switches_named_image_vector_parameter_to_painter() {
+        let input = r#"Icon(imageVector = Icons.Outlined.Search, contentDescription = null)"#;
+        let engine = engine_for_mode(input, OutputMode::Xml);
+        let (output, _) = engine.preview_content(input, None);
+        assert!(output.contains("Icon(painter = AppIcons.OutlinedSearch"));
+        assert!(!output.contains("imageVector = AppIcons.OutlinedSearch"));
+    }
+
+    #[test]
+    fn vector_mode_keeps_filled_and_outlined_variants_distinct() {
+        let input = r#"
+Icon(Icons.Filled.Menu, contentDescription = null)
+Icon(Icons.Outlined.Menu, contentDescription = null)
+"#;
+        let engine = engine_for_mode(input, OutputMode::Vector);
+        let (output, _) = engine.preview_content(input, None);
+        assert!(output.contains("Icon(AppIcons.Menu, contentDescription = null)"));
+        assert!(output.contains("Icon(AppIcons.OutlinedMenu, contentDescription = null)"));
+    }
+
+    #[test]
+    fn vector_mode_preserves_icon_wrapper_for_aliased_imports() {
+        let input = r#"
+import androidx.compose.material.icons.filled.Favorite
+Icon(Favorite, contentDescription = "Favorite")
+"#;
+        let engine = engine_for_mode(input, OutputMode::Vector);
+        let (output, _) = engine.preview_content(input, None);
+        assert!(output.contains("Icon(AppIcons.Favorite, contentDescription = \"Favorite\")"));
+        assert!(!output.contains("AppIcons.Favorite contentDescription"));
     }
 
     #[test]
@@ -390,6 +392,7 @@ mod tests {
         let (output, _) = engine.preview_content(input, None);
         assert!(output.contains("AppIcons.SearchIcon"));
         assert!(!output.contains("Icons.Outlined.Search"));
+        assert!(!output.contains("imageVector"));
     }
 
     #[test]
@@ -424,5 +427,30 @@ Icon(Icons.Filled.Favorite, contentDescription = "fav")
         let (output, _) = engine.preview_content(input, None);
         assert!(output.contains("import com.example.ui.icons.AppIcons"));
         assert!(!output.contains("material.icons"));
+    }
+
+    #[test]
+    fn preserves_auto_mirroring_in_replacement() {
+        let input = r#"Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")"#;
+        let engine = engine_for(input);
+        let (output, _) = engine.preview_content(input, None);
+        assert!(output.contains("AppIcons.ArrowBackIcon"));
+        assert!(output.contains("filled = true"));
+        assert!(output.contains("autoMirrored = true"));
+        assert!(output.contains(r#"contentDescription = "Back""#));
+    }
+
+    #[test]
+    fn does_not_rewrite_comments_or_string_examples() {
+        let input = r#"
+// Icons.Filled.Home
+val example = "Icons.Filled.Home"
+Icon(Icons.Filled.Home, contentDescription = null)
+"#;
+        let engine = engine_for(input);
+        let (output, _) = engine.preview_content(input, None);
+        assert!(output.contains("// Icons.Filled.Home"));
+        assert!(output.contains(r#""Icons.Filled.Home""#));
+        assert_eq!(output.matches("AppIcons.HomeIcon").count(), 1);
     }
 }

@@ -17,7 +17,7 @@ class IconIndexService {
     private var cachedIndex: SymbolIndex? = null
 
     companion object {
-        const val SEARCH_LIMIT = 2000
+        const val SEARCH_LIMIT = 200
 
         fun getInstance(): IconIndexService =
             ApplicationManager.getApplication().getService(IconIndexService::class.java)
@@ -66,12 +66,9 @@ class IconIndexService {
         val all = getIndex().icons
         if (q.isEmpty()) return browseInitial()
         return all
-            .filter { icon ->
-                icon.name.contains(q) ||
-                    icon.name.replace('_', ' ').contains(q) ||
-                    IconSearch.fuzzyMatch(icon.name, q)
-            }
-            .sortedBy { icon -> IconSearch.rank(q, icon.name) }
+            .mapNotNull { icon -> IconSearch.score(icon.name, q)?.let { score -> icon to score } }
+            .sortedWith(compareByDescending<Pair<SymbolEntry, Int>> { it.second }.thenBy { it.first.name })
+            .map { it.first }
             .take(limit)
     }
 
@@ -99,8 +96,7 @@ class IconIndexService {
     ).map { SymbolEntry(name = it) }
 
     private fun indexCachePath(): File {
-        val home = System.getProperty("user.home")
-        return File(home, ".cache/iconwire/symbols-index.json")
+        return File(SymbolFontService.getInstance().cacheDir().parentFile, "symbols-index.json")
     }
 
     private data class SymbolIndexDto(

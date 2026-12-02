@@ -2,7 +2,9 @@ use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::Path;
 
-use crate::core::symbols::{github_xml_url, github_svg_url, IconStyle};
+use crate::core::symbols::{
+    github_svg_url, github_xml_url, google_kotlin_url, IconStyle, USER_AGENT,
+};
 
 pub struct Fetcher {
     client: reqwest::blocking::Client,
@@ -11,13 +13,49 @@ pub struct Fetcher {
 impl Fetcher {
     pub fn new() -> Result<Self> {
         let client = reqwest::blocking::Client::builder()
-            .user_agent("iconwire/0.1.0")
+            .user_agent(USER_AGENT)
             .build()?;
         Ok(Self { client })
     }
 
     pub fn client(&self) -> &reqwest::blocking::Client {
         &self.client
+    }
+
+    pub fn fetch_kotlin_image_vector(
+        &self,
+        icon_name: &str,
+        style: IconStyle,
+        filled: bool,
+        size: u32,
+    ) -> Result<String> {
+        let cache_path = kotlin_vector_cache_path(icon_name, style, filled, size)?;
+        if cache_path.is_file() {
+            let cached = fs::read_to_string(&cache_path)
+                .with_context(|| format!("Failed to read {}", cache_path.display()))?;
+            return extract_image_vector_builder(&cached);
+        }
+
+        let url = google_kotlin_url(icon_name, style, filled, size);
+        let response = self
+            .client
+            .get(&url)
+            .send()
+            .with_context(|| format!("Failed to fetch {url}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            bail!("Icon '{icon_name}' not found at {url} (HTTP {status})");
+        }
+        let source = response
+            .text()
+            .with_context(|| format!("Failed to read response from {url}"))?;
+        let builder = extract_image_vector_builder(&source)?;
+        if let Some(parent) = cache_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&cache_path, &source)
+            .with_context(|| format!("Failed to write {}", cache_path.display()))?;
+        Ok(builder)
     }
 
     pub fn fetch_vector_drawable(
@@ -79,6 +117,52 @@ impl Fetcher {
     }
 }
 
+pub fn kotlin_vector_cache_path(
+    icon_name: &str,
+    style: IconStyle,
+    filled: bool,
+    size: u32,
+) -> Result<std::path::PathBuf> {
+    let root = if let Some(directory) = std::env::var_os("ICONWIRE_CACHE_DIR") {
+        std::path::PathBuf::from(directory)
+    } else {
+        dirs::cache_dir()
+            .ok_or_else(|| anyhow::anyhow!("Could not determine cache directory"))?
+            .join("iconwire")
+    };
+    let variant = if filled { "filled" } else { "unfilled" };
+    Ok(root
+        .join("vectors")
+        .join(style.as_str())
+        .join(format!("{size}dp"))
+        .join(variant)
+        .join(format!("{icon_name}.kt")))
+}
+
+/// Extract the self-contained builder expression from Google's generated Kotlin file.
+/// Keeping the endpoint's package and property declarations out of generated projects
+/// prevents namespace collisions and lets IconWire expose a stable AppIcons API.
+pub fn extract_image_vector_builder(source: &str) -> Result<String> {
+    let start = source.find("ImageVector.Builder(").ok_or_else(|| {
+        anyhow::anyhow!("Google renderer response did not contain ImageVector.Builder")
+    })?;
+    let relative_end = source[start..]
+        .find(".build()")
+        .ok_or_else(|| anyhow::anyhow!("Google renderer response did not contain .build()"))?;
+    let end = start + relative_end + ".build()".len();
+    Ok(source[start..end].trim().to_string())
+}
+
+pub fn enable_vector_auto_mirroring(path: &Path) -> Result<()> {
+    let content =
+        fs::read_to_string(path).with_context(|| format!("Failed to read {}", path.display()))?;
+    if content.contains("android:autoMirrored=") {
+        return Ok(());
+    }
+    let updated = content.replacen("<vector ", "<vector android:autoMirrored=\"true\"\n    ", 1);
+    fs::write(path, updated).with_context(|| format!("Failed to write {}", path.display()))
+}
+
 fn clean_vector_drawable(xml: &str) -> String {
     // Remove android:tint for Compose-first projects (tint applied in code)
     xml.replace("android:tint=\"?attr/colorControlNormal\"\n", "")
@@ -127,4 +211,34 @@ pub fn build_symbol_index(
     refresh: bool,
 ) -> Result<crate::core::symbols::SymbolIndex> {
     crate::core::font::build_symbol_index_from_font(client, refresh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_builder_from_google_kotlin_response() {
+        let source = r#"package com.example.test
+
+public val tune: ImageVector
+  get() {
+    _tune =
+      ImageVector.Builder(
+          name = "tune",
+          defaultWidth = 24.dp,
+        )
+        .apply {
+          path(fill = SolidColor(Color.Black)) { moveTo(1f, 2f) }
+        }
+        .build()
+    return _tune!!
+  }
+"#;
+        let builder = extract_image_vector_builder(source).unwrap();
+        assert!(builder.starts_with("ImageVector.Builder("));
+        assert!(builder.contains("moveTo(1f, 2f)"));
+        assert!(builder.ends_with(".build()"));
+        assert!(!builder.contains("return _tune"));
+    }
 }

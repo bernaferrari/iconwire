@@ -64,19 +64,21 @@ class SymbolPreviewPanel : JBPanel<SymbolPreviewPanel>(BorderLayout()) {
             isOpaque = false
             border = JBUI.Borders.emptyTop(12)
             add(JButton("Copy name", AllIcons.Actions.Copy).apply {
-                isFocusable = false
                 addActionListener { onCopyName?.invoke() }
             })
             add(JButton("Copy code", AllIcons.Actions.Copy).apply {
-                isFocusable = false
                 addActionListener { onCopyCode?.invoke() }
             })
         }
 
         card.add(header, BorderLayout.NORTH)
         card.add(glyphPanel, BorderLayout.CENTER)
-        card.add(metaPanel, BorderLayout.SOUTH)
-        card.add(copyRow, BorderLayout.PAGE_END)
+        val footer = JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(metaPanel, BorderLayout.CENTER)
+            add(copyRow, BorderLayout.SOUTH)
+        }
+        card.add(footer, BorderLayout.SOUTH)
         add(card, BorderLayout.CENTER)
     }
 

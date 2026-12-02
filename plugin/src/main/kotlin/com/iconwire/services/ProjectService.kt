@@ -9,9 +9,8 @@ import java.io.File
 
 @Service(Service.Level.PROJECT)
 class ProjectService(private val project: Project) {
-    private val config: ProjectConfig by lazy {
-        ProjectConfig.load(project.basePath)
-    }
+    private val config: ProjectConfig
+        get() = ProjectConfig.load(project.basePath)
 
     companion object {
         fun getInstance(project: Project): ProjectService =
@@ -54,15 +53,22 @@ class ProjectService(private val project: Project) {
     }
 
     fun insertCode(iconName: String, style: IconStyle, filled: Boolean, size: Int): String {
+        val config = config
         val symbolName = config.resolveSymbolName(iconName)
         val composeName = symbolName.split('_').joinToString("") { part ->
             part.replaceFirstChar { c -> c.uppercase() }
         }
         return if (config.isFontMode) {
-            if (filled) "AppIcons.${composeName}Icon(filled = true)" else "AppIcons.${composeName}Icon()"
+            val name = if (composeName.firstOrNull()?.isDigit() == true) "Icon$composeName" else composeName
+            if (filled) "AppIcons.${name}Icon(filled = true)" else "AppIcons.${name}Icon()"
+        } else if (config.isVectorMode || config.generateAppIcons != false) {
+            ProjectConfig.appIconReference(composeName, style.label, filled)
         } else {
-            val styleLabel = if (filled) "filled" else style.label.lowercase()
-            "painterResource(R.drawable.ic_${symbolName}_${styleLabel}_$size)"
+            val styleLabel = if (filled && style == IconStyle.OUTLINED) "filled"
+                else style.label.lowercase() + if (filled) "_filled" else ""
+            val resource = (config.namingTemplate ?: "ic_{name}_{style}_{size}")
+                .replace("{name}", symbolName).replace("{style}", styleLabel).replace("{size}", size.toString())
+            "painterResource(R.drawable.$resource)"
         }
     }
 

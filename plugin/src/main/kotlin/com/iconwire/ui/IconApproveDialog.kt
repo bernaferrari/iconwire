@@ -1,7 +1,7 @@
 package com.iconwire.ui
 
 import com.google.gson.Gson
-import com.iconwire.model.IconUsage
+import com.iconwire.services.ProjectConfig
 import com.iconwire.model.ScanReport
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
@@ -26,7 +26,7 @@ class IconApproveDialog(
     override fun createCenterPanel(): JComponent =
         approvePanel.apply { border = JBUI.Borders.empty() }
 
-    fun approvedComposeNames(): List<String> = approvePanel.approvedComposeNames(groups)
+    fun approvedReferences(): List<String> = approvePanel.approvedReferences(groups)
 
     override fun createActions(): Array<Action> = arrayOf(okAction, cancelAction)
 
@@ -49,10 +49,13 @@ class IconApproveDialog(
                 .map { (matchText, usages) ->
                     val first = usages.first()
                     val replacement = if (fontMode) {
-                        if (first.filled) "AppIcons.${first.compose_name}Icon(filled = true)"
-                        else "AppIcons.${first.compose_name}Icon()"
+                        val args = listOfNotNull(
+                            "filled = true".takeIf { first.filled },
+                            "autoMirrored = true".takeIf { first.auto_mirrored },
+                        )
+                        "AppIcons.${first.compose_name}Icon(${args.joinToString()})"
                     } else {
-                        "AppIcons.${first.compose_name}"
+                        ProjectConfig.appIconReference(first.compose_name, first.icon_style, first.filled, first.auto_mirrored)
                     }
                     IconGroup(
                         composeName = first.compose_name,
@@ -64,12 +67,12 @@ class IconApproveDialog(
                 .sortedBy { it.matchText }
         }
 
-        fun show(project: Project, exportFile: File, fontMode: Boolean = true): List<String>? {
-            val groups = loadGroups(exportFile, fontMode)
+        fun show(project: Project, exportFile: File, fontMode: Boolean = true, filterIcon: String? = null): List<String>? {
+            val groups = loadGroups(exportFile, fontMode).filter { filterIcon == null || it.composeName.equals(filterIcon, ignoreCase = true) }
             if (groups.isEmpty()) return emptyList()
             val dialog = IconApproveDialog(project, groups)
             if (!dialog.showAndGet()) return null
-            return dialog.approvedComposeNames()
+            return dialog.approvedReferences()
         }
     }
 }

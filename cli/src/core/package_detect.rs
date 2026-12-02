@@ -24,7 +24,7 @@ pub fn detect_package(project: &Path, config: &Config) -> Option<String> {
 
 fn module_roots(project: &Path, module: Option<&str>) -> Vec<PathBuf> {
     if let Some(m) = module {
-        return vec![project.join(m.trim_start_matches(':'))];
+        return vec![project.join(crate::config::module_path(m))];
     }
     vec![project.join("app"), project.to_path_buf()]
 }
@@ -32,14 +32,16 @@ fn module_roots(project: &Path, module: Option<&str>) -> Vec<PathBuf> {
 fn find_in_gradle(dir: &Path) -> Option<String> {
     for name in ["build.gradle.kts", "build.gradle"] {
         let path = dir.join(name);
-        let content = std::fs::read_to_string(&path).ok()?;
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
         if let Some(pkg) = capture_first(
             &content,
             &[
-                r#"namespace\s*=\s*"([^"]+)""#,
-                r#"namespace\s+"([^"]+)""#,
-                r#"applicationId\s*=\s*"([^"]+)""#,
-                r#"applicationId\s+"([^"]+)""#,
+                r#"namespace\s*=\s*["']([^"']+)["']"#,
+                r#"namespace\s+["']([^"']+)["']"#,
+                r#"applicationId\s*=\s*["']([^"']+)["']"#,
+                r#"applicationId\s+["']([^"']+)["']"#,
             ],
         ) {
             return Some(pkg);
@@ -72,7 +74,9 @@ fn find_package_in_dir(dir: &Path) -> Option<String> {
         if path.extension().and_then(|e| e.to_str()) != Some("kt") {
             continue;
         }
-        let content = std::fs::read_to_string(&path).ok()?;
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
         if let Some(pkg) = capture_first(&content, &[r"^package\s+([a-zA-Z0-9_.]+)"]) {
             return Some(pkg);
         }
@@ -88,4 +92,34 @@ fn capture_first(content: &str, patterns: &[&str]) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn falls_back_to_groovy_gradle_file() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join("build.gradle"),
+            "android { namespace 'com.example.groovy' }",
+        )
+        .unwrap();
+        assert_eq!(
+            find_in_gradle(temp.path()).as_deref(),
+            Some("com.example.groovy")
+        );
+    }
+
+    #[test]
+    fn skips_unreadable_or_invalid_kotlin_files() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join("Broken.kt")).unwrap();
+        std::fs::write(temp.path().join("Valid.kt"), "package com.example.valid\n").unwrap();
+        assert_eq!(
+            find_package_in_dir(temp.path()).as_deref(),
+            Some("com.example.valid")
+        );
+    }
 }

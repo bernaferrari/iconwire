@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{ensure, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 use crate::config::Config;
+use crate::core::app_icons::snake_to_pascal;
+use crate::core::compose_icons::{variant_for_receiver, SymbolImports};
 use crate::core::gradle::DeprecatedDep;
-use crate::core::symbols::IconStyle;
+use crate::core::symbols::{IconStyle, OutputMode};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IconUsage {
@@ -17,6 +19,8 @@ pub struct IconUsage {
     pub style: String,
     pub icon_style: IconStyle,
     pub filled: bool,
+    #[serde(default)]
+    pub auto_mirrored: bool,
     pub file: PathBuf,
     pub line: usize,
     pub column: usize,
@@ -28,12 +32,15 @@ pub struct IconUsage {
 pub struct ScanReport {
     pub project: PathBuf,
     pub deprecated_deps: Vec<DeprecatedDep>,
+    #[serde(default)]
+    pub out_of_scope_deprecated_deps: Vec<DeprecatedDep>,
     pub usages: Vec<IconUsage>,
     pub unique_icons: Vec<String>,
 }
 
 struct ImportAlias {
     style: String,
+    auto_mirrored: bool,
 }
 
 pub struct Scanner {
@@ -42,8 +49,6 @@ pub struct Scanner {
     import_regex: Regex,
     aliased_icon_call_regex: Regex,
     aliased_reference_regex: Regex,
-    image_vector_regex: Regex,
-    icon_image_vector_regex: Regex,
     extensions: HashSet<String>,
 }
 
@@ -51,23 +56,17 @@ impl Scanner {
     pub fn new() -> Result<Self> {
         Ok(Self {
             icons_regex: Regex::new(
-                r"Icons\.(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)",
+                r"\b(?:androidx\.compose\.material\.icons\.)?Icons\.(?:(AutoMirrored)\.)?(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)",
             )?,
             fqn_regex: Regex::new(
-                r"androidx\.compose\.material\.icons\.(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)",
+                r"androidx\.compose\.material\.icons\.(?:(automirrored)\.)?(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)",
             )?,
             import_regex: Regex::new(
-                r"import\s+androidx\.compose\.material\.icons\.(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)",
+                r"import\s+androidx\.compose\.material\.icons\.(?:(automirrored)\.)?(filled|outlined|rounded|sharp|twotone)\.([A-Z][a-zA-Z0-9]*)",
             )?,
             aliased_icon_call_regex: Regex::new(r"Icon\s*\(\s*([A-Z][a-zA-Z0-9]*)\s*[,)]")?,
             aliased_reference_regex: Regex::new(
                 r"(?:imageVector|painter|icon)\s*=\s*([A-Z][a-zA-Z0-9]*)\b",
-            )?,
-            image_vector_regex: Regex::new(
-                r"imageVector\s*=\s*Icons\.(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)",
-            )?,
-            icon_image_vector_regex: Regex::new(
-                r"Icon\s*\(\s*imageVector\s*=\s*Icons\.(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)",
             )?,
             extensions: ["kt", "kts", "java"]
                 .into_iter()
@@ -77,14 +76,22 @@ impl Scanner {
     }
 
     pub fn scan(&self, project: &Path, config: &Config) -> Result<ScanReport> {
-        let deprecated_deps = crate::core::gradle::find_deprecated_deps(project)?;
+        let search_root = config.module.as_ref().map_or_else(
+            || project.to_path_buf(),
+            |module| project.join(crate::config::module_path(module)),
+        );
+        let (deprecated_deps, out_of_scope_deprecated_deps) =
+            crate::core::gradle::find_deprecated_deps(project)?
+                .into_iter()
+                .partition(|dep| {
+                    config.module.is_none()
+                        || (dep.file.parent() == Some(search_root.as_path())
+                            && dep
+                                .file
+                                .extension()
+                                .is_some_and(|ext| ext == "gradle" || ext == "kts"))
+                });
         let mut usages = Vec::new();
-        let search_root = if let Some(m) = &config.module {
-            let module_path = m.trim_start_matches(':');
-            project.join(module_path)
-        } else {
-            project.to_path_buf()
-        };
 
         for entry in WalkDir::new(&search_root)
             .into_iter()
@@ -100,18 +107,157 @@ impl Scanner {
             }
         }
 
-        let unique_icons: Vec<String> = usages
+        usages.sort_by(|a, b| {
+            a.file
+                .cmp(&b.file)
+                .then(a.line.cmp(&b.line))
+                .then(a.column.cmp(&b.column))
+                .then(a.compose_name.cmp(&b.compose_name))
+        });
+        let mut unique_icons: Vec<String> = usages
             .iter()
             .map(|u| u.symbol_name.clone())
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
+        unique_icons.sort();
 
         Ok(ScanReport {
             project: project.to_path_buf(),
             deprecated_deps,
+            out_of_scope_deprecated_deps,
             usages,
             unique_icons,
+        })
+    }
+
+    pub fn scan_compose_symbols(&self, project: &Path, config: &Config) -> Result<ScanReport> {
+        let search_root = config.module.as_ref().map_or_else(
+            || project.to_path_buf(),
+            |module| project.join(crate::config::module_path(module)),
+        );
+        let facade = config.resolve_app_icons_path(project);
+        let import_parser = SymbolImports::new()?;
+        let reference = Regex::new(
+            r"([A-Za-z_][A-Za-z0-9_]*|`[A-Za-z0-9_]+`)[ \t]*\.[ \t]*([A-Za-z]+)[ \t]*\.[ \t]*([A-Za-z_][A-Za-z0-9_]*|`[A-Za-z0-9_]+`)",
+        )?;
+        let named_vector = Regex::new(r"\bimageVector\s*=\s*$")?;
+        let mut usages = Vec::new();
+        for entry in WalkDir::new(&search_root)
+            .sort_by_file_name()
+            .into_iter()
+            .filter_map(Result::ok)
+        {
+            let path = entry.path();
+            if !entry.file_type().is_file()
+                || !self.should_scan(path)
+                || path == facade
+                || !matches!(
+                    path.extension().and_then(|ext| ext.to_str()),
+                    Some("kt" | "kts")
+                )
+            {
+                continue;
+            }
+            let content = fs::read_to_string(path)?;
+            if !content.contains("com.composables.icons.materialsymbols.") {
+                continue;
+            }
+            let searchable = mask_kotlin_non_code(&content);
+            let roots: HashSet<_> = searchable
+                .lines()
+                .filter_map(|line| import_parser.receiver(line))
+                .collect();
+            let imports: Vec<_> = searchable
+                .lines()
+                .filter_map(|line| import_parser.import(line))
+                .collect();
+            for capture in reference.captures_iter(&searchable) {
+                let token = capture.get(0).expect("complete symbol match");
+                let Some(variant) = variant_for_receiver(&capture[2]) else {
+                    continue;
+                };
+                if content[token.range()] != *token.as_str()
+                    || !roots.contains(&capture[1])
+                    || is_import_line(&searchable, token.start())
+                    || searchable[..token.start()].trim_end().ends_with('.')
+                {
+                    continue;
+                }
+                let local = &capture[3];
+                let Some(imported) = imports
+                    .iter()
+                    .find(|item| item.variant == variant && item.local_name == local)
+                    .or_else(|| {
+                        local
+                            .starts_with(|ch: char| ch.is_ascii_uppercase() || ch == '`')
+                            .then(|| {
+                                imports
+                                    .iter()
+                                    .find(|item| item.variant == variant && item.local_name == "*")
+                            })
+                            .flatten()
+                    })
+                else {
+                    continue;
+                };
+                let property = if imported.local_name == "*" {
+                    local
+                } else {
+                    imported.property
+                };
+                let name = property.trim_matches('`').to_ascii_lowercase();
+                let compose_name = snake_to_pascal(&name);
+                let symbol_name = config
+                    .icon_mappings
+                    .get(&compose_name)
+                    .cloned()
+                    .unwrap_or(name);
+                if config.ignore_icons.contains(&symbol_name) {
+                    continue;
+                }
+                let (line, column) = find_line_col(&content, token.start());
+                if config.output_mode == OutputMode::Xml {
+                    let prefix = &searchable[..token.start()];
+                    let prefix = named_vector
+                        .find(prefix)
+                        .map_or(prefix, |argument| &prefix[..argument.start()]);
+                    ensure!(crate::core::wiring::is_icon_argument(prefix) && searchable[token.end()..].trim_start().starts_with([',', ')']),
+                        "{}:{line}:{column} uses an ImageVector outside a direct Icon argument. Choose `--to vector` for ImageVector values.", path.display());
+                }
+                usages.push(IconUsage {
+                    compose_name,
+                    suggested_drawable: config.format_drawable_name(
+                        &symbol_name,
+                        variant.style,
+                        variant.filled,
+                        false,
+                        config.default_size,
+                    ),
+                    symbol_name,
+                    style: variant.receiver().into(),
+                    icon_style: variant.style,
+                    filled: variant.filled,
+                    auto_mirrored: false,
+                    file: path.to_path_buf(),
+                    line,
+                    column,
+                    match_text: content[token.range()].into(),
+                });
+            }
+        }
+        let unique_icons = usages
+            .iter()
+            .map(|usage| usage.symbol_name.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        Ok(ScanReport {
+            project: project.to_path_buf(),
+            usages,
+            unique_icons,
+            deprecated_deps: Vec::new(),
+            out_of_scope_deprecated_deps: Vec::new(),
         })
     }
 
@@ -123,52 +269,12 @@ impl Scanner {
     fn scan_file(&self, path: &Path, content: &str, config: &Config) -> Vec<IconUsage> {
         let mut usages = Vec::new();
         let mut seen = HashSet::new();
+        let searchable = mask_kotlin_non_code(content);
 
-        for (style_str, compose_name, match_text, offset) in self.icon_image_vector_matches(content)
+        for (style_str, compose_name, match_text, offset, auto_mirrored) in
+            self.direct_matches(&searchable)
         {
-            self.push_usage(
-                path,
-                content,
-                config,
-                &mut usages,
-                &mut seen,
-                &style_str,
-                compose_name,
-                match_text,
-                offset,
-            );
-        }
-
-        for (style_str, compose_name, match_text, offset) in self.image_vector_matches(content) {
-            self.push_usage(
-                path,
-                content,
-                config,
-                &mut usages,
-                &mut seen,
-                &style_str,
-                compose_name,
-                match_text,
-                offset,
-            );
-        }
-
-        for (style_str, compose_name, match_text, offset) in self.direct_matches(content) {
-            self.push_usage(
-                path,
-                content,
-                config,
-                &mut usages,
-                &mut seen,
-                &style_str,
-                compose_name,
-                match_text,
-                offset,
-            );
-        }
-
-        for (style_str, compose_name, match_text, offset) in self.fqn_matches(content) {
-            if is_import_line(content, offset) {
+            if is_import_line(&searchable, offset) {
                 continue;
             }
             self.push_usage(
@@ -181,14 +287,33 @@ impl Scanner {
                 compose_name,
                 match_text,
                 offset,
+                auto_mirrored,
             );
         }
 
-        let aliases = self.parse_import_aliases(content);
+        for (style_str, compose_name, match_text, offset, auto_mirrored) in
+            self.fqn_matches(&searchable)
+        {
+            if is_import_line(&searchable, offset) {
+                continue;
+            }
+            self.push_usage(
+                path,
+                content,
+                config,
+                &mut usages,
+                &mut seen,
+                &style_str,
+                compose_name,
+                match_text,
+                offset,
+                auto_mirrored,
+            );
+        }
+
+        let aliases = self.parse_import_aliases(&searchable);
         if !aliases.is_empty() {
-            for (compose_name, match_text, offset) in
-                self.aliased_matches(content, &aliases)
-            {
+            for (compose_name, match_text, offset) in self.aliased_matches(&searchable, &aliases) {
                 let alias = aliases.get(&compose_name).expect("alias exists");
                 self.push_usage(
                     path,
@@ -200,6 +325,7 @@ impl Scanner {
                     compose_name,
                     match_text,
                     offset,
+                    alias.auto_mirrored,
                 );
             }
         }
@@ -208,68 +334,41 @@ impl Scanner {
             a.file
                 .cmp(&b.file)
                 .then(a.line.cmp(&b.line))
+                .then(a.column.cmp(&b.column))
                 .then(a.compose_name.cmp(&b.compose_name))
-        });
-        usages.dedup_by(|a, b| {
-            a.file == b.file && a.line == b.line && a.compose_name == b.compose_name
         });
         usages
     }
 
-    fn icon_image_vector_matches(&self, content: &str) -> Vec<(String, String, String, usize)> {
-        self.icon_image_vector_regex
-            .captures_iter(content)
-            .map(|cap| {
-                let style = cap.get(1).map(|m| m.as_str()).unwrap_or("Default");
-                let name = cap.get(2).map(|m| m.as_str()).unwrap_or("");
-                let icons_ref = format!("Icons.{style}.{name}");
-                let offset = cap.get(0).map(|m| m.start()).unwrap_or(0);
-                (
-                    style.to_string(),
-                    name.to_string(),
-                    icons_ref,
-                    offset,
-                )
-            })
-            .collect()
-    }
-
-    fn image_vector_matches(&self, content: &str) -> Vec<(String, String, String, usize)> {
-        self.image_vector_regex
-            .captures_iter(content)
-            .map(|cap| {
-                let style = cap.get(1).map(|m| m.as_str()).unwrap_or("Default").to_string();
-                let name = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
-                let text = cap.get(0).map(|m| m.as_str()).unwrap_or("").to_string();
-                let offset = cap.get(0).map(|m| m.start()).unwrap_or(0);
-                (style, name, text, offset)
-            })
-            .collect()
-    }
-
-    fn direct_matches(&self, content: &str) -> Vec<(String, String, String, usize)> {
+    fn direct_matches(&self, content: &str) -> Vec<(String, String, String, usize, bool)> {
         self.icons_regex
             .captures_iter(content)
             .map(|cap| {
-                let style = cap.get(1).map(|m| m.as_str()).unwrap_or("Default").to_string();
-                let name = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
+                let auto_mirrored = cap.get(1).is_some();
+                let style = cap
+                    .get(2)
+                    .map(|m| m.as_str())
+                    .unwrap_or("Default")
+                    .to_string();
+                let name = cap.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
                 let text = cap.get(0).map(|m| m.as_str()).unwrap_or("").to_string();
                 let offset = cap.get(0).map(|m| m.start()).unwrap_or(0);
-                (style, name, text, offset)
+                (style, name, text, offset, auto_mirrored)
             })
             .collect()
     }
 
-    fn fqn_matches(&self, content: &str) -> Vec<(String, String, String, usize)> {
+    fn fqn_matches(&self, content: &str) -> Vec<(String, String, String, usize, bool)> {
         self.fqn_regex
             .captures_iter(content)
             .map(|cap| {
-                let pkg_style = cap.get(1).map(|m| m.as_str()).unwrap_or("outlined");
+                let auto_mirrored = cap.get(1).is_some();
+                let pkg_style = cap.get(2).map(|m| m.as_str()).unwrap_or("outlined");
                 let style = package_style_to_compose(pkg_style);
-                let name = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
+                let name = cap.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
                 let text = cap.get(0).map(|m| m.as_str()).unwrap_or("").to_string();
                 let offset = cap.get(0).map(|m| m.start()).unwrap_or(0);
-                (style, name, text, offset)
+                (style, name, text, offset, auto_mirrored)
             })
             .collect()
     }
@@ -277,12 +376,16 @@ impl Scanner {
     fn parse_import_aliases(&self, content: &str) -> HashMap<String, ImportAlias> {
         let mut aliases = HashMap::new();
         for cap in self.import_regex.captures_iter(content) {
-            let pkg_style = cap.get(1).map(|m| m.as_str()).unwrap_or("outlined");
-            let compose_name = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
+            let auto_mirrored = cap.get(1).is_some();
+            let pkg_style = cap.get(2).map(|m| m.as_str()).unwrap_or("outlined");
+            let compose_name = cap.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
             let style = package_style_to_compose(pkg_style);
             aliases.insert(
                 compose_name.clone(),
-                ImportAlias { style },
+                ImportAlias {
+                    style,
+                    auto_mirrored,
+                },
             );
         }
         aliases
@@ -320,8 +423,14 @@ impl Scanner {
         compose_name: String,
         match_text: String,
         offset: usize,
+        auto_mirrored: bool,
     ) {
         let (icon_style, filled) = IconStyle::from_compose_style(style_str);
+        let icon_style = if style_str == "Default" {
+            config.default_style
+        } else {
+            icon_style
+        };
         let symbol_name = config.resolve_symbol_name(&compose_name);
 
         if config.ignore_icons.contains(&symbol_name) {
@@ -334,8 +443,13 @@ impl Scanner {
         }
 
         let line_col = find_line_col(content, offset);
-        let suggested_drawable =
-            config.format_drawable_name(&symbol_name, icon_style, filled, config.default_size);
+        let suggested_drawable = config.format_drawable_name(
+            &symbol_name,
+            icon_style,
+            filled,
+            auto_mirrored,
+            config.default_size,
+        );
 
         usages.push(IconUsage {
             compose_name,
@@ -343,6 +457,7 @@ impl Scanner {
             style: style_str.to_string(),
             icon_style,
             filled,
+            auto_mirrored,
             file: path.to_path_buf(),
             line: line_col.0,
             column: line_col.1,
@@ -363,6 +478,153 @@ impl Scanner {
             .map(|e| self.extensions.contains(e))
             .unwrap_or(false)
     }
+}
+
+/// Mask comments and literal text, preserving byte offsets and executable string templates.
+/// This keeps regex scanning/rewrite coordinates stable without matching examples or text.
+pub(crate) fn mask_kotlin_non_code(content: &str) -> String {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum State {
+        Code,
+        Template(usize),
+        LineComment,
+        BlockComment(usize),
+        String,
+        TripleString,
+        Char,
+    }
+
+    let bytes = content.as_bytes();
+    let mut output = bytes.to_vec();
+    let mut state = State::Code;
+    let mut parents = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        let starts = |needle: &[u8]| bytes.get(index..index + needle.len()) == Some(needle);
+        match state {
+            State::Code | State::Template(_) if starts(b"//") => {
+                output[index] = b' ';
+                output[index + 1] = b' ';
+                index += 2;
+                parents.push(state);
+                state = State::LineComment;
+            }
+            State::Code | State::Template(_) if starts(b"/*") => {
+                output[index] = b' ';
+                output[index + 1] = b' ';
+                index += 2;
+                parents.push(state);
+                state = State::BlockComment(1);
+            }
+            State::Code | State::Template(_) if starts(b"\"\"\"") => {
+                output[index..index + 3].fill(b' ');
+                index += 3;
+                parents.push(state);
+                state = State::TripleString;
+            }
+            State::Code | State::Template(_) if bytes[index] == b'\"' => {
+                output[index] = b' ';
+                index += 1;
+                parents.push(state);
+                state = State::String;
+            }
+            State::Code | State::Template(_) if bytes[index] == b'\'' => {
+                output[index] = b' ';
+                index += 1;
+                parents.push(state);
+                state = State::Char;
+            }
+            State::LineComment if bytes[index] == b'\n' => {
+                index += 1;
+                state = parents.pop().expect("nested lexical state");
+            }
+            State::LineComment => {
+                output[index] = b' ';
+                index += 1;
+            }
+            State::BlockComment(depth) if starts(b"/*") => {
+                output[index] = b' ';
+                output[index + 1] = b' ';
+                index += 2;
+                state = State::BlockComment(depth + 1);
+            }
+            State::BlockComment(depth) if starts(b"*/") => {
+                output[index] = b' ';
+                output[index + 1] = b' ';
+                index += 2;
+                state = if depth == 1 {
+                    parents.pop().expect("block comment parent")
+                } else {
+                    State::BlockComment(depth - 1)
+                };
+            }
+            State::BlockComment(_) => {
+                if bytes[index] != b'\n' {
+                    output[index] = b' ';
+                }
+                index += 1;
+            }
+            State::TripleString if starts(b"\"\"\"") => {
+                output[index..index + 3].fill(b' ');
+                index += 3;
+                state = parents.pop().expect("nested lexical state");
+            }
+            State::String | State::TripleString if starts(b"${") => {
+                output[index..index + 2].fill(b' ');
+                index += 2;
+                parents.push(state);
+                state = State::Template(0);
+            }
+            State::Template(depth) if bytes[index] == b'{' => {
+                index += 1;
+                state = State::Template(depth + 1);
+            }
+            State::Template(0) if bytes[index] == b'}' => {
+                output[index] = b' ';
+                index += 1;
+                state = parents.pop().expect("template parent");
+            }
+            State::Template(depth) if bytes[index] == b'}' => {
+                index += 1;
+                state = State::Template(depth - 1);
+            }
+            State::TripleString => {
+                if bytes[index] != b'\n' {
+                    output[index] = b' ';
+                }
+                index += 1;
+            }
+            State::String | State::Char if bytes[index] == b'\\' => {
+                output[index] = b' ';
+                if index + 1 < bytes.len() {
+                    if bytes[index + 1] != b'\n' {
+                        output[index + 1] = b' ';
+                    }
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            State::String if bytes[index] == b'\"' => {
+                output[index] = b' ';
+                index += 1;
+                state = parents.pop().expect("nested lexical state");
+            }
+            State::Char if bytes[index] == b'\'' => {
+                output[index] = b' ';
+                index += 1;
+                state = parents.pop().expect("nested lexical state");
+            }
+            State::String | State::Char => {
+                if bytes[index] != b'\n' {
+                    output[index] = b' ';
+                }
+                index += 1;
+            }
+            State::Code | State::Template(_) => index += 1,
+        }
+    }
+    String::from_utf8(output).expect("mask preserves UTF-8 bytes")
 }
 
 fn is_import_line(content: &str, offset: usize) -> bool {
@@ -411,7 +673,8 @@ pub fn filter_usages(usages: &[IconUsage], icons: &[String]) -> Vec<IconUsage> {
     usages
         .iter()
         .filter(|u| {
-            targets.contains(&u.symbol_name)
+            icons.contains(&u.match_text)
+                || targets.contains(&u.symbol_name)
                 || targets.contains(&u.compose_name)
                 || icons.iter().any(|i| u.compose_name.eq_ignore_ascii_case(i))
         })
@@ -468,6 +731,7 @@ mod tests {
         let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
         assert_eq!(usages.len(), 1);
         assert_eq!(usages[0].compose_name, "Search");
+        assert_eq!(usages.len(), 1);
     }
 
     #[test]
@@ -483,5 +747,43 @@ mod tests {
         assert_eq!(usages.len(), 1);
         assert_eq!(usages[0].compose_name, "Home");
         assert_eq!(usages[0].match_text, "Icon(Home,");
+    }
+
+    #[test]
+    fn finds_auto_mirrored_icons_and_fqn_aliases() {
+        let scanner = Scanner::new().unwrap();
+        let content = r#"
+            import androidx.compose.material.icons.automirrored.filled.Send
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+            Icon(Send, contentDescription = null)
+        "#;
+        let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
+        assert_eq!(usages.len(), 2);
+        assert!(usages.iter().all(|usage| usage.auto_mirrored));
+        assert!(usages.iter().any(|usage| usage.compose_name == "ArrowBack"));
+        assert!(usages.iter().any(|usage| usage.compose_name == "Send"));
+    }
+
+    #[test]
+    fn ignores_icons_in_comments_and_literals() {
+        let scanner = Scanner::new().unwrap();
+        let content = r#"
+            // Icons.Filled.Home
+            val example = "Icons.Outlined.Search"
+            val docs = """Icons.Rounded.Settings"""
+            /* Icons.Sharp.Menu */
+            Icon(Icons.Filled.Favorite, contentDescription = null)
+        "#;
+        let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
+        assert_eq!(usages.len(), 1);
+        assert_eq!(usages[0].compose_name, "Favorite");
+    }
+
+    #[test]
+    fn keeps_distinct_same_icon_usages_on_one_line() {
+        let scanner = Scanner::new().unwrap();
+        let content = "Icon(Icons.Filled.Home, null); Icon(Icons.Filled.Home, null)";
+        let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
+        assert_eq!(usages.len(), 2);
     }
 }

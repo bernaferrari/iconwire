@@ -4,6 +4,13 @@ use std::path::{Path, PathBuf};
 
 use crate::core::symbols::{IconStyle, OutputMode};
 
+pub fn module_path(module: &str) -> PathBuf {
+    module
+        .split(':')
+        .filter(|segment| !segment.is_empty())
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -17,6 +24,7 @@ pub struct Config {
     pub generate_app_icons: bool,
     pub prefer_compose: bool,
     pub output_mode: OutputMode,
+    pub compose_icons_version: String,
     pub font_dir: Option<String>,
     pub remove_deprecated_deps: bool,
     pub ignore_icons: Vec<String>,
@@ -35,7 +43,8 @@ impl Default for Config {
             naming_template: "ic_{name}_{style}_{size}".into(),
             generate_app_icons: true,
             prefer_compose: true,
-            output_mode: OutputMode::Font,
+            output_mode: OutputMode::Vector,
+            compose_icons_version: "2.2.1".into(),
             font_dir: None,
             remove_deprecated_deps: true,
             ignore_icons: vec![],
@@ -60,11 +69,12 @@ impl Config {
 
     pub fn resolve_drawable_dir(&self, project: &Path) -> PathBuf {
         if let Some(dir) = &self.drawable_dir {
-            return project.join(dir);
+            return self.resolve_configured_path(project, dir);
         }
         if let Some(module) = &self.module {
-            let module_path = module.trim_start_matches(':');
-            return project.join(module_path).join("src/main/res/drawable");
+            return project
+                .join(module_path(module))
+                .join("src/main/res/drawable");
         }
         // Auto-detect first Android module with res/drawable
         for entry in walkdir::WalkDir::new(project)
@@ -82,27 +92,21 @@ impl Config {
 
     pub fn resolve_font_dir(&self, project: &Path) -> PathBuf {
         if let Some(dir) = &self.font_dir {
-            return project.join(dir);
+            return self.resolve_configured_path(project, dir);
         }
         if let Some(module) = &self.module {
-            let module_path = module.trim_start_matches(':');
-            return project.join(module_path).join("src/main/res/font");
+            return project.join(module_path(module)).join("src/main/res/font");
         }
         crate::core::font::resolve_font_dir(project, None)
     }
 
     pub fn resolve_app_icons_path(&self, project: &Path) -> PathBuf {
         if let Some(path) = &self.app_icons_path {
-            if let Some(module) = &self.module {
-                let module_path = module.trim_start_matches(':');
-                return project.join(module_path).join(path);
-            }
-            return project.join(path);
+            return self.resolve_configured_path(project, path);
         }
         if let Some(module) = &self.module {
-            let module_path = module.trim_start_matches(':');
             return project
-                .join(module_path)
+                .join(module_path(module))
                 .join("src/main/kotlin/ui/icons/AppIcons.kt");
         }
         for entry in walkdir::WalkDir::new(project)
@@ -125,24 +129,49 @@ impl Config {
             .unwrap_or_else(|| crate::core::symbols::normalize_icon_name(compose_name))
     }
 
-    #[cfg(test)]
-    pub fn for_test(module: Option<&str>, app_icons_path: Option<&str>) -> Self {
-        let mut config = Config::default();
-        config.module = module.map(String::from);
-        config.app_icons_path = app_icons_path.map(String::from);
-        config
+    fn resolve_configured_path(&self, project: &Path, configured: &str) -> PathBuf {
+        let configured = Path::new(configured);
+        if configured.is_absolute() {
+            return configured.to_path_buf();
+        }
+        if let Some(module) = &self.module {
+            return project.join(module_path(module)).join(configured);
+        }
+        project.join(configured)
     }
 
-    pub fn format_drawable_name(&self, icon_name: &str, style: IconStyle, filled: bool, size: u32) -> String {
-        let style_str = if filled {
-            "filled".to_string()
-        } else {
-            style.as_str().to_string()
+    #[cfg(test)]
+    pub fn for_test(module: Option<&str>, app_icons_path: Option<&str>) -> Self {
+        Config {
+            module: module.map(String::from),
+            app_icons_path: app_icons_path.map(String::from),
+            ..Config::default()
+        }
+    }
+
+    pub fn format_drawable_name(
+        &self,
+        icon_name: &str,
+        style: IconStyle,
+        filled: bool,
+        auto_mirrored: bool,
+        size: u32,
+    ) -> String {
+        let style_str = match (style, filled) {
+            (IconStyle::Outlined, true) => "filled".to_owned(),
+            (_, true) => format!("{}_filled", style.as_str()),
+            (_, false) => style.as_str().to_owned(),
         };
-        self.naming_template
+        let name = self
+            .naming_template
             .replace("{name}", icon_name)
             .replace("{style}", &style_str)
-            .replace("{size}", &size.to_string())
+            .replace("{size}", &size.to_string());
+        if auto_mirrored {
+            format!("{name}_auto_mirrored")
+        } else {
+            name
+        }
     }
 }
 
@@ -150,6 +179,26 @@ impl Config {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn xml_drawables_distinguish_fill_style_and_rtl() {
+        let config = Config::default();
+        let mut names = std::collections::HashSet::new();
+        for style in [IconStyle::Outlined, IconStyle::Rounded, IconStyle::Sharp] {
+            for filled in [false, true] {
+                for mirrored in [false, true] {
+                    assert!(names.insert(config.format_drawable_name(
+                        "arrow_back",
+                        style,
+                        filled,
+                        mirrored,
+                        24
+                    )));
+                }
+            }
+        }
+        assert!(names.contains("ic_arrow_back_filled_24"));
+    }
 
     #[test]
     fn app_icons_path_is_module_relative() {
@@ -162,9 +211,29 @@ mod tests {
     }
 
     #[test]
+    fn configured_resource_paths_are_module_relative() {
+        let config = Config {
+            module: Some(":feature:home".into()),
+            font_dir: Some("src/main/res/font".into()),
+            drawable_dir: Some("src/main/res/drawable".into()),
+            ..Config::default()
+        };
+        assert_eq!(
+            config.resolve_font_dir(Path::new("/project")),
+            Path::new("/project/feature/home/src/main/res/font")
+        );
+        assert_eq!(
+            config.resolve_drawable_dir(Path::new("/project")),
+            Path::new("/project/feature/home/src/main/res/drawable")
+        );
+    }
+
+    #[test]
     fn icon_mappings_override_compose_names() {
         let mut config = Config::default();
-        config.icon_mappings.insert("Add".into(), "add_circle".into());
+        config
+            .icon_mappings
+            .insert("Add".into(), "add_circle".into());
         assert_eq!(config.resolve_symbol_name("Add"), "add_circle");
     }
 }

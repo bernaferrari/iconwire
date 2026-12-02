@@ -1,12 +1,12 @@
 package com.iconwire.settings
 
-import com.iconwire.services.CliResult
+import com.iconwire.actions.showIconMigration
 import com.iconwire.services.CliService
 import com.iconwire.util.CliOutput
 import com.iconwire.util.CliPathResolver
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.Configurable
-import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.ui.TitledSeparator
@@ -21,7 +21,7 @@ import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JPanel
 
-class IconWireSettingsConfigurable : Configurable {
+class IconWireSettingsConfigurable(private val project: Project) : Configurable {
     private var panel: JPanel? = null
     private var cliPathField: TextFieldWithBrowseButton? = null
     private var styleCombo: JComboBox<String>? = null
@@ -61,6 +61,9 @@ class IconWireSettingsConfigurable : Configurable {
         val testBtn = JButton("Test CLI Connection").apply {
             addActionListener { testCli() }
         }
+        val migrateButton = JButton("Migrate Icons…").apply {
+            addActionListener { showIconMigration(project) }
+        }
 
         panel = FormBuilder.createFormBuilder()
             .addComponent(TitledSeparator("CLI"))
@@ -73,6 +76,7 @@ class IconWireSettingsConfigurable : Configurable {
             .addLabeledComponent("Drawable naming:", namingField!!)
             .addComponent(filledCheck!!)
             .addComponent(TitledSeparator("Migration"))
+            .addComponent(migrateButton)
             .addComponent(appIconsCheck!!)
             .addComponent(projectHint)
             .addComponentFillVertically(JPanel(), 0)
@@ -86,10 +90,9 @@ class IconWireSettingsConfigurable : Configurable {
 
     private fun testCli() {
         val path = cliPathField?.text?.trim().orEmpty()
-        val project = ProjectManager.getInstance().openProjects.firstOrNull()
         val resolved = CliPathResolver.resolve(
             path,
-            project?.basePath,
+            project.basePath,
         )
 
         if (path.isNotBlank()) {
@@ -101,11 +104,7 @@ class IconWireSettingsConfigurable : Configurable {
         }
 
         Thread {
-            val result = if (project != null) {
-                CliService.getInstance(project).testCli()
-            } else {
-                CliResult(-1, "", "Open a project to test the CLI.")
-            }
+            val result = CliService.getInstance(project).testCli()
             com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
                 if (result.success) {
                     Messages.showInfoMessage(

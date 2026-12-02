@@ -2,7 +2,6 @@ package com.iconwire.util
 
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class IconSearchTest {
@@ -14,8 +13,15 @@ class IconSearchTest {
 
     @Test
     fun rankPrefersExactAndPrefixMatches() {
-        assertEquals(0, IconSearch.rank("home", "home"))
-        assertEquals(1, IconSearch.rank("home", "home_work"))
-        assertTrue(IconSearch.rank("home", "work_home") > 1)
+        assertTrue(IconSearch.score("home", "home")!! > IconSearch.score("home_work", "home")!!)
+        assertTrue(IconSearch.score("home_work", "home")!! > IconSearch.score("work_home", "home")!!)
+    }
+
+    @Test
+    fun handlesSubsequenceAndTypos() {
+        assertTrue(IconSearch.fuzzyMatch("arrow_forward", "arrfor"))
+        assertTrue(IconSearch.fuzzyMatch("search", "serach"))
+        assertTrue(IconSearch.fuzzyMatch("delete", "tras"))
+        assertFalse(IconSearch.fuzzyMatch("settings", "totally unrelated"))
     }
 }

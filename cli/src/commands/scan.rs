@@ -12,8 +12,6 @@ pub fn run(
     export: Option<PathBuf>,
     json: bool,
 ) -> Result<()> {
-    crate::core::assets::ensure_assets_cached(false)?;
-
     let mut config = Config::load(&project)?;
     if let Some(m) = module {
         config.module = Some(m);
@@ -30,24 +28,38 @@ pub fn run(
         return Ok(());
     }
 
-    println!("{}", "🔍 Scanning project for deprecated icon usage...".cyan().bold());
+    println!(
+        "{}",
+        "🔍 Scanning project for deprecated icon usage..."
+            .cyan()
+            .bold()
+    );
 
     if !report.deprecated_deps.is_empty() {
         println!("\n{}", "Deprecated dependencies found:".yellow().bold());
         for dep in &report.deprecated_deps {
-            println!(
-                "  {} {}:{}",
-                "⚠".yellow(),
-                dep.file.display(),
-                dep.line
-            );
+            println!("  {} {}:{}", "⚠".yellow(), dep.file.display(), dep.line);
             println!("    {}", dep.coordinate.dimmed());
         }
     } else {
         println!("{}", "  No deprecated icon dependencies found.".green());
     }
 
-    let two_tone_count = report.usages.iter().filter(|u| u.style == "TwoTone").count();
+    if !report.out_of_scope_deprecated_deps.is_empty() {
+        println!(
+            "
+Elsewhere in the project (outside this module's migration):"
+        );
+        for dep in &report.out_of_scope_deprecated_deps {
+            println!("  {}:{} {}", dep.file.display(), dep.line, dep.detail);
+        }
+    }
+
+    let two_tone_count = report
+        .usages
+        .iter()
+        .filter(|u| u.style == "TwoTone")
+        .count();
     if two_tone_count > 0 {
         println!(
             "\n{} {} TwoTone icon(s) will migrate as outlined (no two-tone font variant).",

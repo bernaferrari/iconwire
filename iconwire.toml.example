@@ -4,9 +4,9 @@ module = ":app"
 # package = "com.example.app"   # optional — auto-detected from Gradle/Manifest if omitted
 
 # Paths: module-relative when `module` is set, otherwise project-relative
-drawable_dir = "app/src/main/res/drawable"
+drawable_dir = "src/main/res/drawable"
 app_icons_path = "src/main/kotlin/ui/icons/AppIcons.kt"
-font_dir = "app/src/main/res/font"
+font_dir = "src/main/res/font"
 
 default_style = "outlined"   # outlined | rounded | sharp
 default_size = 24
@@ -14,7 +14,8 @@ naming_template = "ic_{name}_{style}_{size}"
 
 generate_app_icons = true
 prefer_compose = true
-output_mode = "font"         # font (default) | xml
+output_mode = "vector"       # vector (default) | xml | library | font
+compose_icons_version = "2.2.1" # used only by library mode
 remove_deprecated_deps = true
 
 ignore_icons = []
@@ -22,3 +23,9 @@ ignore_icons = []
 [icon_mappings]
 # Override Compose name → symbol name mapping
 # Add = "add_circle"
+
+# Flutter packages can use this section on its own.
+# [flutter]
+# file_layout = "compact" # compact | style_directories | flat_prefix
+# file_case = "snake_case" # snake_case | camel_case | pascal_case | screaming_snake_case
+# constant_case = "camel_case" # snake_case | camel_case | pascal_case | screaming_snake_case

@@ -19,6 +19,7 @@ data class IconUsage(
     val style: String = "",
     val icon_style: String = "",
     val filled: Boolean = false,
+    val auto_mirrored: Boolean = false,
     val file: String = "",
     val line: Int = 0,
     val column: Int = 0,

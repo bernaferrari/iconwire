@@ -5,6 +5,7 @@ import {
   composeNameFromDiagnosticCode,
   composeNameFromRangeText,
 } from "./quickFix";
+import { isGitSafetyFailure } from "./safety";
 
 export class IconWireCodeActionProvider implements vscode.CodeActionProvider {
   static readonly providedCodeActionKinds = [
@@ -71,13 +72,32 @@ export async function runQuickFixMigrate(
   cli: IconWireCli,
   composeName: string,
 ): Promise<void> {
+  const confirmation = await vscode.window.showWarningMessage(
+    `Migrate all ${composeName} usages and import the required assets?`,
+    { modal: true },
+    "Migrate",
+  );
+  if (confirmation !== "Migrate") {
+    return;
+  }
+
   await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: `Migrating ${composeName}…`,
     },
     async () => {
-      const result = await cli.replaceIcon(composeName, true);
+      let result = await cli.replaceIcon(composeName, true);
+      if (!result.success && isGitSafetyFailure(`${result.stdout}\n${result.stderr}`)) {
+        const force = await vscode.window.showWarningMessage(
+          "Git has uncommitted changes. Force migration and mix IconWire edits with them?",
+          { modal: true },
+          "Force Apply",
+        );
+        if (force === "Force Apply") {
+          result = await cli.replaceIcon(composeName, true, true);
+        }
+      }
       const channel = getOutputChannel();
       channel.appendLine(result.stdout);
       channel.appendLine(result.stderr);
@@ -108,7 +128,6 @@ export async function runQuickFixPreview(
     cli.workspaceRoot,
     "--dry-run",
     "--import",
-    "--force",
   ]);
   const channel = getOutputChannel();
   channel.clear();

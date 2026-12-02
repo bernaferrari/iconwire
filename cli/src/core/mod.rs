@@ -1,6 +1,7 @@
 pub mod app_icons;
 pub mod apply;
 pub mod assets;
+pub mod compose_icons;
 pub mod fetcher;
 pub mod font;
 pub mod git;

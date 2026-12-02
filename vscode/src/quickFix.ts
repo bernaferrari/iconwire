@@ -16,7 +16,7 @@ export function composeNameFromDiagnosticCode(
 
 export function composeNameFromRangeText(text: string): string | null {
   const iconsMatch = text.match(
-    /Icons\.(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)/,
+    /Icons\.(?:AutoMirrored\.)?(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Z][a-zA-Z0-9]*)/,
   );
   if (iconsMatch) {
     return iconsMatch[1];

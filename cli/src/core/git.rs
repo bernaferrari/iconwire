@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use colored::Colorize;
 use std::path::Path;
 use std::process::Command;
@@ -17,13 +17,16 @@ impl GitStatus {
 
 pub fn check_git_status(project: &Path) -> Result<GitStatus> {
     let output = Command::new("git")
-        .args(["-C", &project.display().to_string(), "rev-parse", "--is-inside-work-tree"])
+        .args([
+            "-C",
+            &project.display().to_string(),
+            "rev-parse",
+            "--is-inside-work-tree",
+        ])
         .output();
 
     let is_repo = match output {
-        Ok(o) if o.status.success() => {
-            String::from_utf8_lossy(&o.stdout).trim() == "true"
-        }
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim() == "true",
         _ => false,
     };
 
@@ -40,9 +43,15 @@ pub fn check_git_status(project: &Path) -> Result<GitStatus> {
             &project.display().to_string(),
             "status",
             "--porcelain",
+            "--untracked-files=all",
         ])
         .output()
         .context("Failed to run git status")?;
+    ensure!(
+        status.status.success(),
+        "Could not check Git status: {}",
+        String::from_utf8_lossy(&status.stderr).trim()
+    );
 
     let dirty_files: Vec<String> = String::from_utf8_lossy(&status.stdout)
         .lines()

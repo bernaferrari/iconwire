@@ -4,11 +4,11 @@ use clap::Parser;
 #[derive(Parser)]
 #[command(
     name = "iconwire",
-    about = "Migrate deprecated Material Icons to local Material Symbols",
+    about = "Use Material Symbols in Compose and Flutter projects",
     version,
     long_about = "Scan Android/Compose projects for deprecated material-icons-* usage,\n\
-                  install Material Symbols variable fonts (or legacy XML drawables),\n\
-                  and wire them into your codebase with AppIcons generation."
+                  generate local Compose ImageVectors (or XML/library/font alternatives),\n\
+                  or use the flutter commands for resolved Dart migration and const IconData."
 )]
 struct Args {
     #[command(subcommand)]

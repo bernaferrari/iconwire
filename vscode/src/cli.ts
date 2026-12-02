@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { ProjectConfig, ScanReport, SymbolIndex } from "./types";
+import { applySafetyFlags } from "./safety";
 
 export interface CliResult {
   exitCode: number;
@@ -41,10 +42,10 @@ export class IconWireCli {
     return "iconwire";
   }
 
-  async run(args: string[]): Promise<CliResult> {
+  async run(args: string[], input?: string): Promise<CliResult> {
     const cli = this.resolvePath();
     return new Promise((resolve) => {
-      cp.execFile(
+      const child = cp.execFile(
         cli,
         args,
         {
@@ -62,6 +63,10 @@ export class IconWireCli {
           });
         },
       );
+      if (input !== undefined) {
+        child.stdin?.on("error", () => undefined);
+        child.stdin?.end(input);
+      }
     });
   }
 
@@ -159,38 +164,45 @@ export class IconWireCli {
   }
 
   readCachedIndex(): SymbolIndex | null {
-    const cachePath = path.join(
-      os.homedir(),
-      ".cache",
-      "iconwire",
-      "symbols-index.json",
-    );
-    if (!fs.existsSync(cachePath)) {
-      return null;
+    const candidates = [
+      path.join(os.homedir(), ".cache", "iconwire", "symbols-index.json"),
+      path.join(os.homedir(), "Library", "Caches", "iconwire", "symbols-index.json"),
+    ];
+    for (const cachePath of candidates) {
+      if (!fs.existsSync(cachePath)) {
+        continue;
+      }
+      try {
+        return JSON.parse(fs.readFileSync(cachePath, "utf8")) as SymbolIndex;
+      } catch {
+        // Try the next platform cache location.
+      }
     }
-    try {
-      return JSON.parse(fs.readFileSync(cachePath, "utf8")) as SymbolIndex;
-    } catch {
-      return null;
-    }
+    return null;
   }
 
   fontCacheDir(): string {
-    const home = os.homedir();
-    const candidates = [
-      path.join(home, ".cache", "iconwire", "fonts"),
-      path.join(home, "Library", "Caches", "iconwire", "fonts"),
-    ];
-    for (const dir of candidates) {
-      if (fs.existsSync(dir)) {
-        return dir;
-      }
+    if (process.env.ICONWIRE_CACHE_DIR) {
+      return path.resolve(this.workspaceRoot, process.env.ICONWIRE_CACHE_DIR, "fonts");
     }
-    return candidates[0];
+    const home = os.homedir();
+    const cache = process.platform === "darwin" ? path.join(home, "Library", "Caches")
+      : process.platform === "win32" ? process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local")
+      : process.env.XDG_CACHE_HOME ?? path.join(home, ".cache");
+    return path.join(cache, "iconwire", "fonts");
   }
 
-  async replaceIcon(composeName: string, importAssets = true): Promise<CliResult> {
-    const args = ["replace", composeName, ...this.projectArgs(), "--force"];
+  async replaceIcon(
+    composeName: string,
+    importAssets = true,
+    force = false,
+  ): Promise<CliResult> {
+    const args = [
+      "replace",
+      composeName,
+      ...this.projectArgs(),
+      ...applySafetyFlags(true, force),
+    ];
     if (importAssets) {
       args.push("--import");
     }
@@ -205,6 +217,7 @@ export class IconWireCli {
   ): Promise<CliResult> {
     const args = [
       "import",
+      "--auto-yes",
       symbolName,
       ...this.projectArgs(),
       "--style",
@@ -218,18 +231,44 @@ export class IconWireCli {
     return this.run(args);
   }
 
-  async migrate(dryRun: boolean): Promise<CliResult> {
-    const args = ["migrate", ...this.projectArgs(), "--force"];
+  async migrate(
+    dryRun: boolean, force = false, target?: "vector" | "library" | "xml", from?: "icons" | "symbols",
+  ): Promise<CliResult> {
+    const args = [
+      "migrate",
+      ...this.projectArgs(),
+      ...applySafetyFlags(!dryRun, force),
+    ];
+    if (target) args.push("--to", target);
+    if (from) args.push("--from", from);
     if (dryRun) {
       args.push("--dry-run");
     }
     return this.run(args);
   }
 
-  async cleanup(apply: boolean): Promise<CliResult> {
+  async cleanup(apply: boolean, force = false): Promise<CliResult> {
     const args = ["cleanup", ...this.projectArgs()];
     if (apply) {
-      args.push("--apply");
+      args.push("--apply", ...applySafetyFlags(true, force));
+    }
+    return this.run(args);
+  }
+
+  async switchBackend(
+    backend: "vector" | "xml" | "library",
+    dryRun: boolean,
+    cleanupSource = false,
+    force = false,
+  ): Promise<CliResult> {
+    const args = ["switch", backend, ...this.projectArgs()];
+    if (dryRun) {
+      args.push("--dry-run");
+    } else {
+      args.push(...applySafetyFlags(true, force));
+    }
+    if (cleanupSource) {
+      args.push("--cleanup-source");
     }
     return this.run(args);
   }

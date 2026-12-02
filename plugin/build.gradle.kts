@@ -18,9 +18,10 @@ dependencies {
     implementation("com.google.code.gson:gson:2.14.0")
     implementation("com.moandjiezana.toml:toml4j:0.7.2")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testRuntimeOnly("junit:junit:4.13.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     intellijPlatform {
-        androidStudio("2026.1.2.7")
+        androidStudio("2025.1.2.13")
         bundledPlugins("org.jetbrains.kotlin")
     }
 }
@@ -29,7 +30,7 @@ intellijPlatform {
     pluginConfiguration {
         name = providers.gradleProperty("pluginName")
         ideaVersion {
-            sinceBuild = "261"
+            sinceBuild = "251"
         }
     }
 }

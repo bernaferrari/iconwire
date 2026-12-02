@@ -11,7 +11,7 @@ data class ProjectConfig(
     val appIconsPath: String? = null,
     val fontDir: String? = null,
     val drawableDir: String? = null,
-    val outputMode: String = "font",
+    val outputMode: String = "vector",
     val generateAppIcons: Boolean? = null,
     val preferCompose: Boolean = true,
     val removeDeprecatedDeps: Boolean = true,
@@ -22,16 +22,15 @@ data class ProjectConfig(
     val ignoreIcons: List<String> = emptyList(),
 ) {
     val isFontMode: Boolean get() = outputMode.equals("font", ignoreCase = true)
+    val isVectorMode: Boolean get() =
+        outputMode.equals("vector", ignoreCase = true) || outputMode.equals("library", ignoreCase = true)
 
     fun resolveAppIconsFile(base: String): File {
         appIconsPath?.let { path ->
-            module?.let { mod ->
-                return File(base, "${mod.trimStart(':')}/$path")
-            }
-            return File(base, path)
+            return resolveConfiguredPath(base, path)
         }
         module?.let { mod ->
-            return File(base, "${mod.trimStart(':')}/src/main/kotlin/ui/icons/AppIcons.kt")
+            return File(base, "${modulePath(mod)}/src/main/kotlin/ui/icons/AppIcons.kt")
         }
         walkFor(base, "src/main/kotlin")?.let { kotlinRoot ->
             return File(kotlinRoot, "ui/icons/AppIcons.kt")
@@ -40,15 +39,15 @@ data class ProjectConfig(
     }
 
     fun resolveFontDir(base: String): File {
-        if (!fontDir.isNullOrBlank()) return File(base, fontDir)
-        module?.let { return File(base, "${it.trimStart(':')}/src/main/res/font") }
+        if (!fontDir.isNullOrBlank()) return resolveConfiguredPath(base, fontDir)
+        module?.let { return File(base, "${modulePath(it)}/src/main/res/font") }
         walkFor(base, "src/main/res/font")?.let { return it }
         return File(base, "app/src/main/res/font")
     }
 
     fun resolveDrawableDir(base: String): File {
-        if (!drawableDir.isNullOrBlank()) return File(base, drawableDir)
-        module?.let { return File(base, "${it.trimStart(':')}/src/main/res/drawable") }
+        if (!drawableDir.isNullOrBlank()) return resolveConfiguredPath(base, drawableDir)
+        module?.let { return File(base, "${modulePath(it)}/src/main/res/drawable") }
         walkFor(base, "src/main/res/drawable")?.let { return it }
         return File(base, "app/src/main/res/drawable")
     }
@@ -62,7 +61,25 @@ data class ProjectConfig(
         }
     }
 
+    private fun resolveConfiguredPath(base: String, configured: String): File {
+        val path = File(configured)
+        if (path.isAbsolute) return path
+        val modulePath = module?.let(::modulePath)
+        return if (modulePath.isNullOrBlank()) File(base, configured) else File(base, "$modulePath/$configured")
+    }
+
     companion object {
+        fun appIconReference(name: String, style: String, filled: Boolean, autoMirrored: Boolean = false): String {
+            val variant = when (style.lowercase()) {
+                "rounded" -> if (filled) "RoundedFilled" else "Rounded"
+                "sharp" -> if (filled) "SharpFilled" else "Sharp"
+                else -> if (filled) "" else "Outlined"
+            }
+            val mirror = if (autoMirrored) "AutoMirrored" else ""
+            val numericPrefix = if (mirror.isEmpty() && variant.isEmpty() && name.firstOrNull()?.isDigit() == true) "Icon" else ""
+            return "AppIcons.$mirror$variant$numericPrefix$name"
+        }
+
         private val POPULAR_ICONS = listOf(
             "home", "search", "settings", "person", "menu", "close",
             "favorite", "star", "add", "delete", "edit", "share",
@@ -73,6 +90,9 @@ data class ProjectConfig(
 
         fun popularIcons(): List<String> = POPULAR_ICONS
 
+        private fun modulePath(module: String): String =
+            module.split(':').filter { it.isNotBlank() }.joinToString(File.separator)
+
         fun fromJson(json: String): ProjectConfig {
             val dto = Gson().fromJson(json, ConfigDto::class.java) ?: return ProjectConfig()
             return ProjectConfig(
@@ -81,7 +101,7 @@ data class ProjectConfig(
                 appIconsPath = dto.appIconsPath,
                 fontDir = dto.fontDir,
                 drawableDir = dto.drawableDir,
-                outputMode = dto.outputMode ?: "font",
+                outputMode = dto.outputMode ?: "vector",
                 generateAppIcons = dto.generateAppIcons,
                 preferCompose = dto.preferCompose ?: true,
                 removeDeprecatedDeps = dto.removeDeprecatedDeps ?: true,
@@ -113,7 +133,7 @@ data class ProjectConfig(
                 appIconsPath = toml.getString("app_icons_path"),
                 fontDir = toml.getString("font_dir"),
                 drawableDir = toml.getString("drawable_dir"),
-                outputMode = toml.getString("output_mode") ?: "font",
+                outputMode = toml.getString("output_mode") ?: "vector",
                 generateAppIcons = toml.getBoolean("generate_app_icons"),
                 preferCompose = toml.getBoolean("prefer_compose", true),
                 removeDeprecatedDeps = toml.getBoolean("remove_deprecated_deps", true),

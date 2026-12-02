@@ -9,6 +9,13 @@ import java.nio.file.Path
 
 class ProjectConfigTest {
     @Test
+    fun approvalAndInsertionUseTheGeneratedVariantNames() {
+        assertEquals("AppIcons.Home", ProjectConfig.appIconReference("Home", "outlined", true))
+        assertEquals("AppIcons.OutlinedHome", ProjectConfig.appIconReference("Home", "outlined", false))
+        assertEquals("AppIcons.AutoMirroredRoundedFilledHome", ProjectConfig.appIconReference("Home", "rounded", true, true))
+    }
+
+    @Test
     fun `loads full iconwire toml with serde parity fields`(@TempDir tempDir: Path) {
         val configFile = tempDir.resolve("iconwire.toml")
         configFile.toFile().writeText(
@@ -41,6 +48,7 @@ class ProjectConfigTest {
         assertFalse(config.removeDeprecatedDeps)
         assertEquals("xml", config.outputMode)
         assertFalse(config.isFontMode)
+        assertFalse(config.isVectorMode)
         assertEquals(listOf("legacy_icon"), config.ignoreIcons)
         assertEquals(mapOf("Add" to "add_circle"), config.iconMappings)
     }
@@ -48,14 +56,24 @@ class ProjectConfigTest {
     @Test
     fun `resolve paths relative to module`(@TempDir tempDir: Path) {
         val config = ProjectConfig(
-            module = ":feature",
+            module = ":feature:home",
             appIconsPath = "src/main/kotlin/ui/icons/AppIcons.kt",
+            fontDir = "src/main/res/font",
+            drawableDir = "src/main/res/drawable",
         )
 
         val appIcons = config.resolveAppIconsFile(tempDir.toString())
         assertEquals(
-            tempDir.resolve("feature/src/main/kotlin/ui/icons/AppIcons.kt").toFile(),
+            tempDir.resolve("feature/home/src/main/kotlin/ui/icons/AppIcons.kt").toFile(),
             appIcons,
+        )
+        assertEquals(
+            tempDir.resolve("feature/home/src/main/res/font").toFile(),
+            config.resolveFontDir(tempDir.toString()),
+        )
+        assertEquals(
+            tempDir.resolve("feature/home/src/main/res/drawable").toFile(),
+            config.resolveDrawableDir(tempDir.toString()),
         )
     }
 
@@ -73,6 +91,13 @@ class ProjectConfigTest {
         val config = ProjectConfig.load(null)
         assertTrue(config.preferCompose)
         assertTrue(config.removeDeprecatedDeps)
-        assertTrue(config.isFontMode)
+        assertFalse(config.isFontMode)
+        assertTrue(config.isVectorMode)
+        assertEquals("vector", config.outputMode)
+    }
+
+    @Test
+    fun `library mode inserts ImageVector facade references`() {
+        assertTrue(ProjectConfig(outputMode = "library").isVectorMode)
     }
 }
