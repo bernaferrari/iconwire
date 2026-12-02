@@ -829,6 +829,15 @@ class FlutterProject {
           );
         }
         final argument = args.arguments.whereType<Expression>().firstOrNull;
+        if (argument != null &&
+            !(offset == argument.offset && selectionEnd == argument.end) &&
+            argument is! NullLiteral &&
+            argument is! SimpleIdentifier &&
+            argument is! PrefixedIdentifier) {
+          throw const FormatException(
+            'Select the entire icon argument to replace this expression.',
+          );
+        }
         final start = argument?.offset ?? args.leftParenthesis.end;
         final end = argument?.end ?? start;
         code =
