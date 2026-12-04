@@ -2,7 +2,7 @@ use anyhow::Result;
 use colored::Colorize;
 use std::path::PathBuf;
 
-use crate::cli::{Backend, ComposeIconSource};
+use crate::cli::{Backend, IconSource};
 use crate::config::Config;
 use crate::core::apply::{
     finish_wiring, plan_wiring, preflight_apply, select_usages, ApplyOptions,
@@ -19,7 +19,7 @@ pub fn run(
     options: ApplyOptions,
     default_style: Option<IconStyle>,
     backend: Option<Backend>,
-    source: ComposeIconSource,
+    source: IconSource,
 ) -> Result<()> {
     let ApplyOptions {
         dry_run,
@@ -41,7 +41,7 @@ pub fn run(
 
     let mut config = Config::load(&project)?;
     let previous_mode = config.output_mode;
-    let from_symbols = source == ComposeIconSource::Symbols;
+    let from_symbols = source == IconSource::Symbols;
     if let Some(backend) = backend {
         config.output_mode = backend.into();
     } else if from_symbols {

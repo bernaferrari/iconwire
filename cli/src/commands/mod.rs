@@ -11,20 +11,43 @@ mod scan;
 mod search;
 mod switch;
 
-use anyhow::Result;
+use anyhow::{ensure, Result};
 
-use crate::cli::Command;
+use crate::cli::{Command, FlutterApply, FlutterCommand, FlutterOptions, ProjectCommand};
 
 pub fn run(command: Command) -> Result<()> {
     match command {
         Command::Flutter { command } => flutter::run(command),
-        Command::Scan {
+        Command::Compose { command } => run_project(command, ProjectTarget::Compose),
+        Command::Project(command) => run_project(command, ProjectTarget::Auto),
+        Command::Index { refresh, output } => index::run(refresh, output),
+        Command::Bootstrap { refresh } => bootstrap::run(refresh),
+        Command::Search { query, limit, json } => search::run(query, limit, json),
+        Command::Agent { project } => agent::run(project),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProjectTarget {
+    Auto,
+    Compose,
+}
+
+fn run_project(command: ProjectCommand, target: ProjectTarget) -> Result<()> {
+    match command {
+        ProjectCommand::Scan {
             project,
             module,
             export,
             json,
-        } => scan::run(project, module, export, json),
-        Command::Import {
+        } => {
+            if target == ProjectTarget::Auto && flutter::is_project(&project) {
+                ensure!(module.is_none(), "--module applies to Compose projects. Use --project to select a Flutter package.");
+                return flutter::inspect(FlutterOptions { project, json }, "scan", export);
+            }
+            scan::run(project, module, export, json)
+        }
+        ProjectCommand::Import {
             icons,
             project,
             style,
@@ -36,28 +59,53 @@ pub fn run(command: Command) -> Result<()> {
             vector,
             library,
             no_icon_files,
+            json,
             dry_run,
             auto_yes,
             force,
-        } => import::run(
-            icons,
-            project,
-            import::ImportOptions {
-                style,
-                filled,
-                size,
-                drawable_dir,
-                xml_mode: xml,
-                font_mode: font,
-                vector_mode: vector,
-                library_mode: library,
-                no_icon_files,
-                dry_run,
-                auto_yes,
-                force,
-            },
-        ),
-        Command::Replace {
+        } => {
+            if target == ProjectTarget::Auto && flutter::is_project(&project) {
+                ensure!(
+                    !force,
+                    "Flutter imports require a clean Git worktree. Use --auto-yes to apply."
+                );
+                ensure!(
+                    !(xml || font || vector || library || no_icon_files || drawable_dir.is_some()),
+                    "--xml, --font, --vector, --library, --no-icon-files, and --drawable-dir apply to Compose imports."
+                );
+                return flutter::run(FlutterCommand::Import {
+                    names: icons,
+                    style,
+                    filled,
+                    size,
+                    apply: FlutterApply {
+                        options: FlutterOptions { project, json },
+                        dry_run,
+                        auto_yes,
+                    },
+                });
+            }
+            ensure!(!json, "Import --json is available for Flutter projects.");
+            import::run(
+                icons,
+                project,
+                import::ImportOptions {
+                    style,
+                    filled,
+                    size,
+                    drawable_dir,
+                    xml_mode: xml,
+                    font_mode: font,
+                    vector_mode: vector,
+                    library_mode: library,
+                    no_icon_files,
+                    dry_run,
+                    auto_yes,
+                    force,
+                },
+            )
+        }
+        ProjectCommand::Replace {
             icons,
             all,
             project,
@@ -80,7 +128,7 @@ pub fn run(command: Command) -> Result<()> {
                 default_style,
             },
         ),
-        Command::Migrate {
+        ProjectCommand::Migrate {
             project,
             dry_run,
             interactive,
@@ -89,19 +137,48 @@ pub fn run(command: Command) -> Result<()> {
             default_style,
             backend,
             source,
-        } => migrate::run(
-            project,
-            crate::core::apply::ApplyOptions {
-                dry_run,
-                interactive,
-                force,
-                auto_yes,
-            },
-            default_style,
-            backend,
-            source,
-        ),
-        Command::Switch {
+            names,
+            mappings,
+            json,
+        } => {
+            if target == ProjectTarget::Auto && flutter::is_project(&project) {
+                ensure!(
+                    !force,
+                    "Flutter migrations require a clean Git worktree. Use --auto-yes to apply."
+                );
+                ensure!(
+                    !(interactive || default_style.is_some() || backend.is_some()),
+                    "--interactive, --default-style, and --to apply to Compose migrations."
+                );
+                return flutter::run(FlutterCommand::Migrate {
+                    source,
+                    names,
+                    mappings,
+                    apply: FlutterApply {
+                        options: FlutterOptions { project, json },
+                        dry_run,
+                        auto_yes,
+                    },
+                });
+            }
+            ensure!(
+                !json && names.is_empty() && mappings.is_empty(),
+                "--json, --only, and --map apply to Flutter migrations."
+            );
+            migrate::run(
+                project,
+                crate::core::apply::ApplyOptions {
+                    dry_run,
+                    interactive,
+                    force,
+                    auto_yes,
+                },
+                default_style,
+                backend,
+                source.unwrap_or_default(),
+            )
+        }
+        ProjectCommand::Switch {
             backend,
             project,
             dry_run,
@@ -109,16 +186,24 @@ pub fn run(command: Command) -> Result<()> {
             auto_yes,
             cleanup_source,
         } => switch::run(backend, project, dry_run, force, auto_yes, cleanup_source),
-        Command::Index { refresh, output } => index::run(refresh, output),
-        Command::Bootstrap { refresh } => bootstrap::run(refresh),
-        Command::Config { project, export } => config::run(project, export),
-        Command::Cleanup {
+        ProjectCommand::Config { project, export } => {
+            if target == ProjectTarget::Auto && flutter::is_project(&project) {
+                return flutter::inspect(
+                    FlutterOptions {
+                        project,
+                        json: false,
+                    },
+                    "info",
+                    export,
+                );
+            }
+            config::run(project, export)
+        }
+        ProjectCommand::Cleanup {
             project,
             apply,
             force,
             auto_yes,
         } => cleanup::run(project, apply, force, auto_yes),
-        Command::Search { query, limit, json } => search::run(query, limit, json),
-        Command::Agent { project } => agent::run(project),
     }
 }

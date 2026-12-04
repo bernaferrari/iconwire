@@ -261,6 +261,53 @@ fn scan_json_flag_prints_valid_report() {
 }
 
 #[test]
+fn explicit_compose_commands_use_compose_in_a_flutter_project() {
+    let project = dirty_compose_project();
+    fs::write(
+        project.path().join("pubspec.yaml"),
+        "name: mixed_app\ndependencies: {flutter: {sdk: flutter}}\n",
+    )
+    .expect("pubspec");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_iconwire"))
+            .current_dir(project.path())
+            .args(args)
+            .output()
+            .expect("run iconwire")
+    };
+
+    let agent = run(&["agent"]);
+    assert!(
+        agent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&agent.stderr)
+    );
+    let manifest: serde_json::Value = serde_json::from_slice(&agent.stdout).expect("agent JSON");
+    assert_eq!(manifest["project"]["kind"], "flutter");
+
+    let scan = run(&["compose", "scan", "--json"]);
+    assert!(
+        scan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&scan.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&scan.stdout).expect("scan JSON");
+    assert_eq!(report["usages"][0]["compose_name"], "Home");
+
+    let preview = run(&["compose", "migrate", "--dry-run"]);
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    assert!(String::from_utf8_lossy(&preview.stdout).contains("Preview 1 file(s)"));
+
+    let apply = run(&["compose", "migrate", "--auto-yes"]);
+    assert!(!apply.status.success());
+    assert!(String::from_utf8_lossy(&apply.stdout).contains("uncommitted changes"));
+}
+
+#[test]
 fn agent_command_prints_versioned_json_contract() {
     let project = fixture_project();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_iconwire"))

@@ -26,7 +26,7 @@ class PreferMaterialSymbols extends AnalysisRule {
     'prefer_material_symbols',
     'Use a locally generated Material Symbol.',
     correctionMessage:
-        'Preview this replacement with iconwire flutter migrate.',
+        'Preview this replacement with iconwire migrate --dry-run.',
   );
 
   PreferMaterialSymbols()

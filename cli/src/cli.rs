@@ -23,20 +23,12 @@ impl From<Backend> for OutputMode {
     }
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-pub enum FlutterIconSource {
-    /// Flutter's built-in Icons constants
-    Icons,
-    /// Symbols constants from material_symbols_icons
-    Symbols,
-}
-
 #[derive(Clone, Copy, Default, ValueEnum, PartialEq, Eq)]
-pub enum ComposeIconSource {
-    /// Jetpack Compose's Material Icons constants
+pub enum IconSource {
+    /// Built-in Material Icons
     #[default]
     Icons,
-    /// Direct references to Material Symbols from compose-icons
+    /// Material Symbols from compose-icons or material_symbols_icons
     Symbols,
 }
 
@@ -65,6 +57,7 @@ pub struct FlutterApply {
 #[derive(Subcommand)]
 pub enum FlutterCommand {
     /// Inspect the Flutter package and its generated icon files
+    #[command(name = "config", visible_alias = "info")]
     Info(FlutterOptions),
     /// Compute an editor insertion from JSON on stdin
     Editor(FlutterOptions),
@@ -87,7 +80,7 @@ pub enum FlutterCommand {
     Migrate {
         /// Limit migration to one source (by default both sources are included)
         #[arg(long = "from")]
-        source: Option<FlutterIconSource>,
+        source: Option<IconSource>,
         /// Migrate only the selected Flutter constant names
         #[arg(long = "only")]
         names: Vec<String>,
@@ -103,12 +96,63 @@ pub enum FlutterCommand {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Import and migrate Material Symbols in a Flutter app
+    /// Run Flutter-specific commands or explicitly target Flutter
     Flutter {
         #[command(subcommand)]
         command: FlutterCommand,
     },
 
+    /// Run Compose-specific commands or explicitly target Compose
+    Compose {
+        #[command(subcommand)]
+        command: ProjectCommand,
+    },
+
+    #[command(flatten)]
+    Project(ProjectCommand),
+
+    /// Build or refresh the Material Symbols icon index
+    Index {
+        /// Force refresh from GitHub
+        #[arg(long)]
+        refresh: bool,
+
+        /// Output path for index JSON
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+
+    /// Download/cache symbol index + fonts (auto-run when missing)
+    Bootstrap {
+        /// Force re-download even if cache exists
+        #[arg(long)]
+        refresh: bool,
+    },
+
+    /// Search Material Symbols with prefix, subsequence, and typo matching
+    Search {
+        /// Search text (for example: "arrfor" or "serach")
+        query: String,
+
+        /// Maximum number of matches
+        #[arg(short, long, default_value = "20")]
+        limit: usize,
+
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Emit the stable machine-readable workflow contract for coding agents
+    Agent {
+        /// Project root directory
+        #[arg(short, long, default_value = ".")]
+        project: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ProjectCommand {
     /// Scan project for deprecated icon library usage
     Scan {
         /// Project root directory
@@ -128,7 +172,7 @@ pub enum Command {
         json: bool,
     },
 
-    /// Import Material Symbols as Compose ImageVectors (or use --xml/--font/--library)
+    /// Import Material Symbols into the project
     Import {
         /// Icon names (snake_case or PascalCase)
         icons: Vec<String>,
@@ -172,6 +216,10 @@ pub enum Command {
         /// Wire XML or font icons directly instead of generating a Kotlin file per icon
         #[arg(long, alias = "no-app-icons")]
         no_icon_files: bool,
+
+        /// Print the Flutter import plan as JSON
+        #[arg(long)]
+        json: bool,
 
         /// Preview generated files and dependencies without writing
         #[arg(long)]
@@ -222,7 +270,7 @@ pub enum Command {
         default_style: Option<IconStyle>,
     },
 
-    /// Full migration: scan → fetch → wire → cleanup
+    /// Migrate deprecated icon references
     Migrate {
         /// Project root directory
         #[arg(short, long, default_value = ".")]
@@ -252,9 +300,21 @@ pub enum Command {
         #[arg(long = "to")]
         backend: Option<Backend>,
 
-        /// Choose between Compose Material Icons and direct compose-icons Material Symbols
-        #[arg(long = "from", value_enum, default_value = "icons")]
-        source: ComposeIconSource,
+        /// Select the source (default: both in Flutter, icons in Compose)
+        #[arg(long = "from")]
+        source: Option<IconSource>,
+
+        /// Migrate only the selected Flutter constant names
+        #[arg(long = "only")]
+        names: Vec<String>,
+
+        /// Override a Flutter mapping as SOURCE_NAME=SYMBOL_NAME
+        #[arg(long = "map")]
+        mappings: Vec<String>,
+
+        /// Print the Flutter migration plan as JSON
+        #[arg(long)]
+        json: bool,
     },
 
     /// Regenerate IconWire's Compose icon files with the vector, XML, or library backend
@@ -281,24 +341,6 @@ pub enum Command {
         /// Delete old managed XML files after a successful XML-to-vector/library switch
         #[arg(long)]
         cleanup_source: bool,
-    },
-
-    /// Build or refresh the Material Symbols icon index
-    Index {
-        /// Force refresh from GitHub
-        #[arg(long)]
-        refresh: bool,
-
-        /// Output path for index JSON
-        #[arg(long)]
-        output: Option<PathBuf>,
-    },
-
-    /// Download/cache symbol index + fonts (auto-run when missing)
-    Bootstrap {
-        /// Force re-download even if cache exists
-        #[arg(long)]
-        refresh: bool,
     },
 
     /// Show or export resolved project configuration
@@ -329,26 +371,5 @@ pub enum Command {
         /// Skip confirmation prompt (still requires a clean git tree)
         #[arg(short, long)]
         auto_yes: bool,
-    },
-
-    /// Search Material Symbols with prefix, subsequence, and typo matching
-    Search {
-        /// Search text (for example: "arrfor" or "serach")
-        query: String,
-
-        /// Maximum number of matches
-        #[arg(short, long, default_value = "20")]
-        limit: usize,
-
-        /// Print machine-readable JSON
-        #[arg(long)]
-        json: bool,
-    },
-
-    /// Emit the stable machine-readable workflow contract for coding agents
-    Agent {
-        /// Project root directory
-        #[arg(short, long, default_value = ".")]
-        project: PathBuf,
     },
 }

@@ -2,6 +2,8 @@
 
 Install the [IconWire CLI](../README.md#install) and open the root of your Gradle project. Use the [VS Code extension](../vscode/README.md) or [Android Studio plugin](../plugin/README.md) to work from an editor.
 
+Use `iconwire compose` to select Compose explicitly. For example, `iconwire compose scan --json` scans Kotlin sources even when the project root also has a Flutter `pubspec.yaml`.
+
 ## Add an icon
 
 From your Gradle project root:

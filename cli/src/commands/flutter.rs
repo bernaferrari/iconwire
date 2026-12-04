@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use tempfile::NamedTempFile;
 
-use crate::cli::{FlutterApply, FlutterCommand, FlutterOptions};
+use crate::cli::{FlutterApply, FlutterCommand, FlutterOptions, IconSource};
 use crate::core::{assets, fetcher::Fetcher, font, git, glyph, symbols};
 
 const TOOL_FILES: &[(&str, &str)] = &[
@@ -93,9 +93,25 @@ fn project_settings(project: &Path) -> Result<FlutterSettings> {
     }
 }
 
+pub(super) fn is_project(project: &Path) -> bool {
+    let Ok(pubspec) = fs::read_to_string(project.join("pubspec.yaml")) else {
+        return false;
+    };
+    let Ok(documents) = yaml_rust2::YamlLoader::load_from_str(&pubspec) else {
+        return false;
+    };
+    documents.first().is_some_and(|pubspec| {
+        ["dependencies", "dev_dependencies", "dependency_overrides"]
+            .iter()
+            .filter_map(|section| pubspec[*section].as_hash())
+            .flat_map(|dependencies| dependencies.values())
+            .any(|dependency| dependency["sdk"].as_str() == Some("flutter"))
+    })
+}
+
 pub fn run(command: FlutterCommand) -> Result<()> {
     match command {
-        FlutterCommand::Info(options) => inspect(options, "info"),
+        FlutterCommand::Info(options) => inspect(options, "info", None),
         FlutterCommand::Editor(options) => {
             let mut request: Value = serde_json::from_reader(std::io::stdin().lock())?;
             ensure!(request.is_object(), "Expected a JSON object");
@@ -104,7 +120,7 @@ pub fn run(command: FlutterCommand) -> Result<()> {
             println!("{}", invoke(&project, request)?);
             Ok(())
         }
-        FlutterCommand::Scan(options) => inspect(options, "scan"),
+        FlutterCommand::Scan(options) => inspect(options, "scan", None),
         FlutterCommand::LintPath => {
             println!("{}", tool_dir()?.display());
             Ok(())
@@ -116,6 +132,14 @@ pub fn run(command: FlutterCommand) -> Result<()> {
             size,
             apply,
         } => {
+            ensure!(
+                !names.is_empty(),
+                "Specify at least one icon name to import"
+            );
+            ensure!(
+                (20..=48).contains(&size),
+                "Flutter optical size must be between 20 and 48"
+            );
             for name in &names {
                 symbols::validate_icon_name(name)?;
             }
@@ -150,8 +174,8 @@ pub fn run(command: FlutterCommand) -> Result<()> {
                 json!({
                     "action": "migrate", "names": names, "mappings": overrides,
                     "source": source.map(|source| match source {
-                        crate::cli::FlutterIconSource::Icons => "icons",
-                        crate::cli::FlutterIconSource::Symbols => "symbols",
+                        IconSource::Icons => "icons",
+                        IconSource::Symbols => "symbols",
                     }),
                 }),
             )
@@ -159,22 +183,36 @@ pub fn run(command: FlutterCommand) -> Result<()> {
     }
 }
 
-fn inspect(options: FlutterOptions, action: &str) -> Result<()> {
+pub(super) fn inspect(
+    options: FlutterOptions,
+    action: &str,
+    export: Option<PathBuf>,
+) -> Result<()> {
     let project = options.project.canonicalize()?;
     let codes = match assets::load_codepoints()? {
         index if !index.icons.is_empty() => Some(index.icons),
         _ => None,
     };
     let result = invoke(&project, json!({"action": action, "codepoints": codes}))?;
-    if options.json || action == "info" {
+    if let Some(path) = &export {
+        fs::write(path, serde_json::to_string_pretty(&result)?)?;
+        if !options.json {
+            println!("Exported {action} to {}", path.display());
+        }
+    }
+    if options.json || (action == "info" && export.is_none()) {
         println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
+    } else if action == "scan" {
         print_usages(&result, true);
     }
     Ok(())
 }
 
 fn mutate(apply: FlutterApply, mut request: Value) -> Result<()> {
+    ensure!(
+        !(apply.dry_run && apply.auto_yes),
+        "Use either --dry-run or --auto-yes for Flutter"
+    );
     let project = apply.options.project.canonicalize()?;
     let importing = request["action"] == "import";
     // Flutter mutations always require a clean Git tree and explicit --auto-yes.

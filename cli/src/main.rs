@@ -6,9 +6,8 @@ use clap::Parser;
     name = "iconwire",
     about = "Use Material Symbols in Compose and Flutter projects",
     version,
-    long_about = "Scan Android/Compose projects for deprecated material-icons-* usage,\n\
-                  generate local Compose ImageVectors (or XML/library/font alternatives),\n\
-                  or use the flutter commands for resolved Dart migration to const vector icons."
+    long_about = "Import Material Symbols and migrate icon references in Flutter and Compose.\n\
+                  Run from the project root or pass --project. IconWire detects Flutter from pubspec.yaml."
 )]
 struct Args {
     #[command(subcommand)]

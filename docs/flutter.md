@@ -2,17 +2,17 @@
 
 Use the [IconWire CLI](../README.md#install) or [VS Code extension](../vscode/README.md) in a Flutter package. Put the Flutter SDK's `bin` directory on `PATH`. IconWire requires Dart 3.11 or later. If your editor runs with a different environment, set `ICONWIRE_DART` to the full path of the `dart` executable and restart the editor.
 
-Run `flutter pub get` before scanning or migrating. In a Dart pub workspace, run each CLI command from the Flutter package you want to change, or pass `--project` with that package's path.
+IconWire detects Flutter from the SDK dependency in `pubspec.yaml`. Run `flutter pub get` before scanning or migrating. In a Dart pub workspace, run each CLI command from the Flutter package you want to change, or pass `--project` with that package's path. Use `iconwire flutter` to select Flutter explicitly. Run `iconwire flutter config` to inspect the package and generated icons.
 
 ## Add a symbol
 
 ```sh
 iconwire search "arrow back"
-iconwire flutter import home --dry-run
-iconwire flutter import home --auto-yes
+iconwire import home --dry-run
+iconwire import home --auto-yes
 ```
 
-To add several symbols with the same variant, select an icon in the VS Code sidebar and choose **Add multiple…**. Select the symbols, review the file list, and choose **Add symbols**. The CLI accepts the same batch as `iconwire flutter import home search favorite --dry-run`. Apply the batch from a clean Git worktree with `--auto-yes`.
+To add several symbols with the same variant, select an icon in the VS Code sidebar and choose **Add multiple…**. Select the symbols, review the file list, and choose **Add symbols**. The CLI accepts the same batch as `iconwire import home search favorite --dry-run`. Apply the batch from a clean Git worktree with `--auto-yes`.
 
 Read the preview before applying. The apply command requires a clean Git worktree. The default is outlined, unfilled, with an optical size of 24. Use `--style rounded`, `--style sharp`, `--filled`, or `--size` from 20 to 48 to select a variant. The optical size tunes the glyph's design for its intended display size. Set the widget's `size` separately.
 
@@ -61,20 +61,20 @@ From a terminal, use the following steps.
 1. Scan the package and preview the migration.
 
    ```sh
-   iconwire flutter scan
-   iconwire flutter migrate --dry-run
+   iconwire scan
+   iconwire migrate --dry-run
    ```
 
 2. Review the planned source edits, new icon files, and skipped references.
 3. Commit or stash other work, then apply the reviewed migration.
 
    ```sh
-   iconwire flutter migrate --auto-yes
+   iconwire migrate --auto-yes
    ```
 
 4. Run the scan again. Review any remaining references, run `flutter analyze`, and build the release target you ship.
 
-Use `--from icons` for Flutter's `Icons.*` or `--from symbols` for `material_symbols_icons` `Symbols.*`. With no source flag, the command previews both. To migrate just `Icons.settings`, run `iconwire flutter migrate --from icons --only settings --dry-run`. Repeat `--only` for multiple constants. Use `--map OLD=SYMBOL` to override a mapping and repeat the same flags when applying.
+Use `--from icons` for Flutter's `Icons.*` or `--from symbols` for `material_symbols_icons` `Symbols.*`. With no source flag, the command previews both. To migrate just `Icons.settings`, run `iconwire migrate --from icons --only settings --dry-run`. Repeat `--only` for multiple constants. Use `--map OLD=SYMBOL` to override a mapping and repeat the same flags when applying.
 
 The analyzer follows resolved imports and aliases, including `material_ui`. It adds imports to the owning library for Dart parts and preserves const expressions and right-to-left mirroring. Plain Flutter `Icons` constants map to filled outlined symbols. `Symbols.*` constants map to regular outlined, rounded, or sharp files. Generated outlines use fixed font axes. The preview skips direct uses with explicit font variations, `Icon` arguments that icon widgets lack (such as `weight` or `shadows`), TwoTone variants, and names without an exact match.
 

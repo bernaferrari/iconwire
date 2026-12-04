@@ -28,13 +28,7 @@ pub fn manifest(project: &Path) -> Result<Value> {
                 .join(project)
         }
     });
-    if std::fs::read_to_string(project.join("pubspec.yaml")).is_ok_and(|content| {
-        content.lines().any(|line| {
-            line.split('#')
-                .next()
-                .is_some_and(|part| part.trim() == "sdk: flutter")
-        })
-    }) {
+    if super::flutter::is_project(&project) {
         return Ok(flutter_manifest(&project));
     }
     let config = Config::load(&project)?;
@@ -150,12 +144,13 @@ fn flutter_manifest(project: &Path) -> Value {
     let argv = |action: &str, options: &[&str]| {
         let mut args = vec![
             "iconwire".into(),
-            "flutter".into(),
             action.into(),
             "--project".into(),
             root.clone(),
-            "--json".into(),
         ];
+        if action != "config" {
+            args.push("--json".into());
+        }
         args.extend(options.iter().map(|arg| (*arg).into()));
         args
     };
@@ -164,7 +159,7 @@ fn flutter_manifest(project: &Path) -> Value {
         "tool": {"name": "iconwire", "version": env!("CARGO_PKG_VERSION"), "interface": "agent-json-v1"},
         "project": {"root": root, "kind": "flutter", "icons_directory": project.join("lib/iconwire")},
         "commands": {
-            "inspect_config": command(argv("info", &[]), false, true, "Inspect Flutter package and generated icon widget files"),
+            "inspect_config": command(argv("config", &[]), false, true, "Inspect Flutter package and generated icon widget files"),
             "scan": command(argv("scan", &[]), false, true, "Find resolved Flutter Material Icons and Material Symbols references"),
             "search": command(vec!["iconwire".into(), "search".into(), "<query>".into(), "--json".into()], false, true, "Search Material Symbols"),
             "preview_import": command(argv("import", &["<icon>", "--dry-run"]), false, true, "Preview generated Dart icon files"),
@@ -191,6 +186,21 @@ pub fn run(project: PathBuf) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flutter_detection_reads_sdk_dependencies_from_yaml() {
+        let temp = tempfile::tempdir().unwrap();
+        let pubspec = temp.path().join("pubspec.yaml");
+
+        std::fs::write(&pubspec, "description: |\n  sdk: flutter\n").unwrap();
+        assert_ne!(manifest(temp.path()).unwrap()["project"]["kind"], "flutter");
+
+        std::fs::write(&pubspec, "dependencies: {flutter: {sdk: 'flutter'}}\n").unwrap();
+        let value = manifest(temp.path()).unwrap();
+        assert_eq!(value["project"]["kind"], "flutter");
+        assert_eq!(value["commands"]["scan"]["argv"][1], "scan");
+        assert_eq!(value["commands"]["inspect_config"]["argv"][1], "config");
+    }
 
     #[test]
     fn manifest_exposes_safe_machine_readable_workflow() {

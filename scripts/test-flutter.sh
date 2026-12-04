@@ -65,8 +65,9 @@ git config user.email tests@iconwire.dev
 git add .
 git commit --quiet -m "Clean Flutter consumer"
 
-"$iconwire" agent --project . | python3 -c 'import json,sys; assert json.load(sys.stdin)["project"]["kind"] == "flutter"'
-"$iconwire" flutter scan --json | python3 -c 'import json,sys; refs=json.load(sys.stdin)["usages"]; assert sorted(x["name"] for x in refs) == ["arrow_back_rounded", "favorite_outline", "home", "search_outlined"], refs; assert any(x["mirrored"] for x in refs if x["name"]=="arrow_back_rounded"), refs'
+"$iconwire" agent --project . | python3 -c 'import json,sys; report=json.load(sys.stdin); assert report["project"]["kind"] == "flutter"; assert report["commands"]["scan"]["argv"][1] == "scan"'
+"$iconwire" scan --json | python3 -c 'import json,sys; refs=json.load(sys.stdin)["usages"]; assert sorted(x["name"] for x in refs) == ["arrow_back_rounded", "favorite_outline", "home", "search_outlined"], refs; assert any(x["mirrored"] for x in refs if x["name"]=="arrow_back_rounded"), refs'
+diff <("$iconwire" flutter info --json) <("$iconwire" config)
 analyze=(dart analyze --fatal-infos)
 if dart analyze --help | grep -q -- '--trust-plugins'; then
     analyze+=(--trust-plugins)
@@ -76,9 +77,9 @@ lint_status=0
 cat "$scratch/lints.log"
 test "$lint_status" -eq 1
 test "$(grep -c 'prefer_material_symbols' "$scratch/lints.log")" -eq 4
-"$iconwire" flutter migrate --dry-run --map favorite_outline=favorite
+"$iconwire" migrate --dry-run --map favorite_outline=favorite
 test -z "$(git status --porcelain)"
-"$iconwire" flutter migrate --auto-yes --map favorite_outline=favorite
+"$iconwire" migrate --auto-yes --map favorite_outline=favorite
 "$iconwire" flutter scan --json | python3 -c 'import json,sys; assert not json.load(sys.stdin)["usages"]'
 git diff --quiet HEAD -- pubspec.yaml
 test ! -e assets
@@ -97,9 +98,9 @@ dart format --output=none --set-exit-if-changed lib/iconwire
 
 git add .
 git commit --quiet -m "Migrated icons"
-"$iconwire" flutter import delete --style sharp --size 32 --dry-run --json | python3 -c 'import json,sys; plan=json.load(sys.stdin); assert plan["members"] == ["DeleteIcon"]; assert "fonts" not in plan; assert [c["path"] for c in plan["changes"]] == ["lib/iconwire/sharp_32dp/delete.dart"], plan'
+"$iconwire" import delete --style sharp --size 32 --dry-run --json | python3 -c 'import json,sys; plan=json.load(sys.stdin); assert plan["members"] == ["DeleteIcon"]; assert "fonts" not in plan; assert [c["path"] for c in plan["changes"]] == ["lib/iconwire/sharp_32dp/delete.dart"], plan'
 test -z "$(git status --porcelain)"
-"$iconwire" flutter import delete --style sharp --size 32 --auto-yes
+"$iconwire" import delete --style sharp --size 32 --auto-yes
 git diff --quiet HEAD -- pubspec.yaml
 grep -q 'class FavoriteIcon extends SymbolIcon' lib/iconwire/favorite.dart
 grep -Eq "^    'M [0-9. MLQCZ-]+Z',$" lib/iconwire/sharp_32dp/delete.dart
