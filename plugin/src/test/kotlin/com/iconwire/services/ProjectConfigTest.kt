@@ -67,12 +67,6 @@ class ProjectConfigTest {
     }
 
     @Test
-    fun `legacy generate key is still read`(@TempDir tempDir: Path) {
-        tempDir.resolve("iconwire.toml").toFile().writeText("generate_app_icons = false\n")
-        assertEquals(false, ProjectConfig.load(tempDir.toString()).generateIconFiles)
-    }
-
-    @Test
     fun `resolve paths relative to module`(@TempDir tempDir: Path) {
         val config = ProjectConfig(
             module = ":feature:home",

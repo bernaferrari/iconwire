@@ -102,12 +102,6 @@ Restart the Dart analysis server. To enforce the lint from a terminal, run `dart
 
 Adding a new icon writes generated Dart files under `lib/iconwire/`. Save your edits, then commit or stash the changes before inserting. An icon whose file already exists can be inserted while you edit.
 
-### An icon file from an older IconWire is rejected
-
-IconWire won't overwrite icon files from earlier versions. For each icon, remove the old generated Dart file and commit that removal, then preview and import it again. Change `SymbolIcon(home)` or `Icon(home)` usages to `HomeIcon()`.
-
-Versions that generated `const IconData` files also added fonts in `assets/iconwire/` and `pubspec.yaml`. Keep the shared `IconWireSymbols` font entries and `assets/iconwire/` until the last font-backed icon has been replaced and the app builds.
-
 ### The analyzer reports `ambiguous_import`
 
 IconWire adds an import prefix when another import already brings the icon's name into scope. To repair an older ambiguous reference, give the generated file import a prefix and qualify the icon reference:

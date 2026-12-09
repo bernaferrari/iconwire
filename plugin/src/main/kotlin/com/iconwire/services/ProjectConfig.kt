@@ -177,7 +177,7 @@ data class ProjectConfig(
                 fontDir = toml.getString("font_dir"),
                 drawableDir = toml.getString("drawable_dir"),
                 outputMode = toml.getString("output_mode") ?: "vector",
-                generateIconFiles = toml.getBoolean("generate_icon_files") ?: toml.getBoolean("generate_app_icons"),
+                generateIconFiles = toml.getBoolean("generate_icon_files"),
                 preferCompose = toml.getBoolean("prefer_compose", true),
                 removeDeprecatedDeps = toml.getBoolean("remove_deprecated_deps", true),
                 defaultSize = toml.getLong("default_size")?.toInt(),

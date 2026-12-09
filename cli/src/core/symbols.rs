@@ -73,7 +73,6 @@ pub enum OutputMode {
     Vector,
     Font,
     Xml,
-    #[serde(alias = "compose-icons")]
     Library,
 }
 

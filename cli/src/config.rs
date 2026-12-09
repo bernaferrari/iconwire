@@ -21,7 +21,6 @@ pub struct Config {
     pub default_style: IconStyle,
     pub default_size: u32,
     pub naming_template: String,
-    #[serde(alias = "generate_app_icons")]
     pub generate_icon_files: bool,
     pub prefer_compose: bool,
     pub output_mode: OutputMode,
@@ -217,12 +216,6 @@ mod tests {
             Config::default().resolve_icons_dir(dir.path()),
             dir.path().join("app/src/main/kotlin/ui/icons")
         );
-    }
-
-    #[test]
-    fn legacy_generate_key_is_still_read() {
-        let config: Config = toml::from_str("generate_app_icons = false").unwrap();
-        assert!(!config.generate_icon_files);
     }
 
     #[test]
