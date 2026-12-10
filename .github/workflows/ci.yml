@@ -58,6 +58,10 @@ jobs:
         working-directory: plugin
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the CLI for the plugin's flag contract test
+        run: cargo build --locked
+        working-directory: cli
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

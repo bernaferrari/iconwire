@@ -61,14 +61,13 @@ impl WiringEngine {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Rewrite in-memory content without touching disk (used by tests and tooling).
     pub fn preview_content(
         &self,
         content: &str,
         filter: Option<&HashSet<String>>,
-    ) -> (String, Vec<OccurrenceChange>) {
+    ) -> Result<(String, Vec<OccurrenceChange>)> {
         self.transform_content(content, None, filter)
-            .expect("scan matches preview input")
     }
 
     fn transform_content(
@@ -107,11 +106,8 @@ impl WiringEngine {
                 .get(usage.line.saturating_sub(1))
                 .with_context(mismatch)?;
             let line = content[line_start..].split('\n').next().unwrap_or_default();
-            let column = line
-                .char_indices()
-                .nth(usage.column.saturating_sub(1))
-                .with_context(mismatch)?
-                .0;
+            let column = crate::core::scanner::utf16_column_offset(line, usage.column)
+                .with_context(mismatch)?;
             let match_start = line_start + column;
             anyhow::ensure!(
                 masked[match_start..].starts_with(&usage.match_text),
@@ -430,7 +426,7 @@ mod tests {
         let input = r#"import androidx.compose.material.icons.Icons
 Icon(imageVector = Icons.Filled.Home, contentDescription = "Home")"#;
         let engine = engine_for_mode(input, OutputMode::Vector);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains(r#"Icon(imageVector = Home, contentDescription = "Home")"#));
         assert!(!output.contains("Home("));
         assert!(output.contains("import com.example.ui.icons.Home\n"));
@@ -441,7 +437,7 @@ Icon(imageVector = Icons.Filled.Home, contentDescription = "Home")"#;
         let input = r#"import androidx.compose.material.icons.Icons
 Icon(imageVector = Icons.Outlined.Search, contentDescription = null)"#;
         let engine = engine_for_mode(input, OutputMode::Xml);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("Icon(painter = OutlinedSearch"));
         assert!(!output.contains("imageVector = OutlinedSearch"));
     }
@@ -454,7 +450,7 @@ Icon(Icons.Filled.Menu, contentDescription = null)
 Icon(Icons.Outlined.Menu, contentDescription = null)
 "#;
         let engine = engine_for_mode(input, OutputMode::Vector);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("Icon(Menu, contentDescription = null)"));
         assert!(output.contains("Icon(OutlinedMenu, contentDescription = null)"));
     }
@@ -466,7 +462,7 @@ import androidx.compose.material.icons.filled.Favorite
 Icon(Favorite, contentDescription = "Favorite")
 "#;
         let engine = engine_for_mode(input, OutputMode::Vector);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("Icon(Favorite, contentDescription = \"Favorite\")"));
         assert!(!output.contains("Favorite contentDescription"));
     }
@@ -476,7 +472,7 @@ Icon(Favorite, contentDescription = "Favorite")
         let input = r#"import androidx.compose.material.icons.Icons
 Icon(Icons.Filled.Home, contentDescription = "Home")"#;
         let engine = engine_for(input);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("HomeIcon("));
         assert!(!output.contains("Icons.Filled.Home"));
         assert!(output.contains("contentDescription"));
@@ -486,7 +482,7 @@ Icon(Icons.Filled.Home, contentDescription = "Home")"#;
     fn rewrites_multiline_icon_call() {
         let input = "import androidx.compose.material.icons.Icons\nIcon(\n    Icons.Outlined.Search,\n    contentDescription = null\n)";
         let engine = engine_for(input);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("SearchIcon("));
         assert!(!output.contains("Icons.Outlined.Search"));
         assert!(!output.contains("imageVector"));
@@ -499,7 +495,7 @@ Icon(Icons.Filled.Home, contentDescription = "Home")"#;
             Icon(Favorite, contentDescription = "fav")
         "#;
         let engine = engine_for(input);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("FavoriteIcon("));
     }
 
@@ -508,7 +504,7 @@ Icon(Icons.Filled.Home, contentDescription = "Home")"#;
         let input = r#"import androidx.compose.material.icons.Icons
 Icon(Icons.Filled.Home, contentDescription = "Home")"#;
         let engine = engine_for(input);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains(r#"contentDescription = "Home""#));
     }
 
@@ -522,7 +518,7 @@ import androidx.compose.material.icons.filled.Favorite
 Icon(Icons.Filled.Favorite, contentDescription = "fav")
 "#;
         let engine = engine_for(input);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("import com.example.ui.icons.FavoriteIcon"));
         assert!(!output.contains("material.icons"));
     }
@@ -532,7 +528,7 @@ Icon(Icons.Filled.Favorite, contentDescription = "fav")
         let input = r#"import androidx.compose.material.icons.Icons
 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")"#;
         let engine = engine_for(input);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("ArrowBackIcon("));
         assert!(output.contains("filled = true"));
         assert!(output.contains("autoMirrored = true"));
@@ -548,7 +544,7 @@ val example = "Icons.Filled.Home"
 Icon(Icons.Filled.Home, contentDescription = null)
 "#;
         let engine = engine_for(input);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("// Icons.Filled.Home"));
         assert!(output.contains(r#""Icons.Filled.Home""#));
         assert_eq!(output.matches("HomeIcon(").count(), 1);
@@ -566,7 +562,7 @@ val icon = Icons.Filled.Home
 val settings = Icons.Filled.Settings
 "#;
         let engine = engine_for_mode(input, OutputMode::Vector);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert!(output.contains("val icon = com.example.ui.icons.Home\n"));
         assert!(output.contains("val settings = Settings\n"));
         assert!(output.contains("import com.example.ui.icons.Settings\n"));
@@ -578,7 +574,7 @@ val settings = Icons.Filled.Settings
     fn same_package_files_need_no_import() {
         let input = "package com.example.ui.icons\nimport androidx.compose.material.icons.Icons\nval icon = Icons.Filled.Home\n";
         let engine = engine_for_mode(input, OutputMode::Vector);
-        let (output, _) = engine.preview_content(input, None);
+        let (output, _) = engine.preview_content(input, None).unwrap();
         assert_eq!(output, "package com.example.ui.icons\nval icon = Home\n");
     }
 }

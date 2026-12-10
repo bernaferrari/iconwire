@@ -1,6 +1,7 @@
 package com.iconwire.services
 
 import com.iconwire.model.IconStyle
+import com.iconwire.util.CacheFiles
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
@@ -25,15 +26,9 @@ class SymbolFontService {
             ApplicationManager.getApplication().getService(SymbolFontService::class.java)
     }
 
-    fun cacheDir(): File {
-        val home = System.getProperty("user.home")
-        val candidates = listOf(
-            File(home, ".cache/iconwire/fonts"),
-            File(home, "Library/Caches/iconwire/fonts"),
-        )
-        return candidates.firstOrNull { it.isDirectory && it.listFiles()?.isNotEmpty() == true }
-            ?: candidates.first().also { it.mkdirs() }
-    }
+    fun cacheDir(): File =
+        CacheFiles.fontsDir(System.getenv("ICONWIRE_CACHE_DIR"), System.getProperty("user.home"))
+            .also { it.mkdirs() }
 
     fun ensureFont(style: IconStyle, refresh: Boolean = false): Font? {
         if (!refresh) {
@@ -59,13 +54,7 @@ class SymbolFontService {
     fun ensureCodepoints(refresh: Boolean = false): File {
         val dest = File(cacheDir(), "codepoints.txt")
         if (!dest.exists() || refresh) {
-            val bytes = HttpSupport.getBytes(
-                "$GITHUB_RAW/$CODEPOINTS_FILE",
-                mapOf("User-Agent" to "iconwire-plugin/0.0.1"),
-            )
-            if (bytes != null) {
-                dest.writeBytes(bytes)
-            }
+            download("$GITHUB_RAW/$CODEPOINTS_FILE", dest)
         }
         return dest
     }
@@ -121,15 +110,17 @@ class SymbolFontService {
 
     private fun downloadFont(style: IconStyle, dest: File) {
         val encoded = style.fontFile.replace("[", "%5B").replace("]", "%5D")
-        val url = "$GITHUB_RAW/$encoded"
+        download("$GITHUB_RAW/$encoded", dest)
+    }
+
+    /** Download into the shared cache unless offline; failures leave any old file intact. */
+    private fun download(url: String, dest: File) {
+        if (CacheFiles.isOffline(System.getenv("ICONWIRE_OFFLINE"))) return
         try {
-            dest.parentFile?.mkdirs()
             val bytes = HttpSupport.getBytes(url, mapOf("User-Agent" to "iconwire-plugin/0.0.1"))
-            if (bytes != null) {
-                dest.writeBytes(bytes)
-            }
+            if (bytes != null) CacheFiles.writeAtomically(dest, bytes)
         } catch (e: Exception) {
-            log.warn("Failed to download font $url", e)
+            log.warn("Failed to download $url", e)
         }
     }
 }

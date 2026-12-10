@@ -17,6 +17,8 @@
 
 `agent`, `config` without `--export`, `scan --json`, and `search --json` write only JSON to stdout on success. Commands that preview Compose mutations can produce human-readable output. Treat a nonzero exit code as failure and preserve stderr in the report.
 
+Every command accepts the global `--offline` flag (or `ICONWIRE_OFFLINE=1`). In offline mode, commands marked `may_require_network` succeed only when the assets they need are already cached, and they fail before writing anything otherwise. Breaking changes to this contract follow the [stability policy](../../../docs/stability.md).
+
 ## Agent manifest
 
 `iconwire agent` returns `schema_version: 1` and `tool.interface: "agent-json-v1"`. Each entry under `commands` contains:
@@ -32,7 +34,7 @@ The manifest also includes resolved configuration, key paths, cache readiness, o
 
 The scan object contains:
 
-- `usages`: every deprecated icon reference, including `compose_name`, `symbol_name`, `style`, `filled`, `auto_mirrored`, `file`, `line`, `column`, `match_text`, and `suggested_drawable`.
+- `usages`: every deprecated icon reference, including `compose_name`, `symbol_name`, `style`, `filled`, `auto_mirrored`, `file`, `line`, `column`, `match_text`, and `suggested_drawable`. `line` and `column` are 1-based, and `column` counts UTF-16 code units, like editors and the Flutter report.
 - `unique_icons`: distinct Compose icon names.
 - `deprecated_deps`: dependency coordinates within the migration scope, with source file and line.
 - `out_of_scope_deprecated_deps`: dependencies in other modules and shared catalog declarations preserved by module-scoped migration.

@@ -9,7 +9,7 @@ use crate::core::fetcher::Fetcher;
 use crate::core::font::{self, install_font_to_project, CodepointIndex};
 use crate::core::icon_files::IconEntry;
 use crate::core::scanner::IconUsage;
-use crate::core::symbols::{IconStyle, OutputMode, SymbolIndex, USER_AGENT};
+use crate::core::symbols::{IconStyle, OutputMode, SymbolIndex};
 
 pub fn require_codepoint(codepoints: &CodepointIndex, name: &str) -> Result<String> {
     if let Some(codepoint) = codepoints.icons.get(name) {
@@ -89,15 +89,10 @@ pub fn ensure_assets_cached(refresh: bool) -> Result<usize> {
             .bold()
     );
 
-    let client = reqwest::blocking::Client::builder()
-        .user_agent(USER_AGENT)
-        .build()?;
+    let client = crate::core::network::client()?;
     let index = crate::core::fetcher::build_symbol_index(&client, true)?;
     let cache_path = SymbolIndex::cache_path()?;
-    if let Some(parent) = cache_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&cache_path, serde_json::to_string_pretty(&index)?)?;
+    crate::core::network::write_atomic(&cache_path, serde_json::to_string_pretty(&index)?)?;
     eprintln!(
         "{} {} icons cached at {}",
         "✓".green(),

@@ -98,17 +98,10 @@ pub(super) fn unreferenced_drawables(
         .filter_map(|p| p.file_stem()?.to_str())
         .collect();
     let identifier = Regex::new(r"\b[a-z_][a-z0-9_]*\b")?;
-    for entry in WalkDir::new(project).into_iter().filter_entry(|entry| {
-        !entry.file_type().is_dir()
-            || !matches!(
-                entry.file_name().to_str(),
-                Some("build" | ".gradle" | ".git" | "target" | "node_modules")
-            )
-    }) {
+    for entry in crate::core::walk::project_entries(project) {
         if unused.is_empty() {
             break;
         }
-        let entry = entry?;
         let path = entry.path();
         if !entry.file_type().is_file()
             || !matches!(

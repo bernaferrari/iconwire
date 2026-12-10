@@ -91,13 +91,15 @@ The guides cover what the migration rewrites and what needs a manual look: [Flut
 
 Download the CLI, the VS Code extension, and the Android Studio plugin from the [latest release](https://github.com/bernaferrari/iconwire/releases/latest).
 
+IconWire downloads each icon once and caches it in your user cache directory (set `ICONWIRE_CACHE_DIR` to move it). For CI runners or machines without network access, pass `--offline` or set `ICONWIRE_OFFLINE=1`. IconWire then uses only cached files and stops before writing anything if one is missing.
+
 ## Use IconWire with a coding agent
 
 `iconwire agent --project .` prints JSON describing your project and the exact commands to preview and apply changes. Install the bundled skill with `./scripts/install-agent-skill.sh`. [Agent skill](skills/iconwire/SKILL.md) · [CLI JSON contract](skills/iconwire/references/cli-contract.md)
 
 ## Contribute
 
-See [development and release packaging](docs/development.md). When reporting a bug, include your CLI version, editor or SDK version, and a small example. [Open an issue](https://github.com/bernaferrari/iconwire/issues)
+See [development and release packaging](docs/development.md), the [changelog](CHANGELOG.md), and the [stability policy](docs/stability.md). When reporting a bug, include your CLI version, editor or SDK version, and a small example. [Open an issue](https://github.com/bernaferrari/iconwire/issues)
 
 ## License
 

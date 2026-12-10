@@ -2,9 +2,8 @@ use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::Path;
 
-use crate::core::symbols::{
-    github_svg_url, github_xml_url, google_kotlin_url, IconStyle, USER_AGENT,
-};
+use crate::core::network;
+use crate::core::symbols::{github_svg_url, github_xml_url, google_kotlin_url, IconStyle};
 
 pub struct Fetcher {
     client: reqwest::blocking::Client,
@@ -12,10 +11,9 @@ pub struct Fetcher {
 
 impl Fetcher {
     pub fn new() -> Result<Self> {
-        let client = reqwest::blocking::Client::builder()
-            .user_agent(USER_AGENT)
-            .build()?;
-        Ok(Self { client })
+        Ok(Self {
+            client: network::client()?,
+        })
     }
 
     pub fn client(&self) -> &reqwest::blocking::Client {
@@ -37,11 +35,7 @@ impl Fetcher {
         }
 
         let url = google_kotlin_url(icon_name, style, filled, size);
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .with_context(|| format!("Failed to fetch {url}"))?;
+        let response = network::get(&self.client, &url)?;
         let status = response.status();
         if !status.is_success() {
             bail!("Icon '{icon_name}' not found at {url} (HTTP {status})");
@@ -50,11 +44,7 @@ impl Fetcher {
             .text()
             .with_context(|| format!("Failed to read response from {url}"))?;
         let builder = extract_image_vector_builder(&source)?;
-        if let Some(parent) = cache_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&cache_path, &source)
-            .with_context(|| format!("Failed to write {}", cache_path.display()))?;
+        network::write_atomic(&cache_path, &source)?;
         Ok(builder)
     }
 
@@ -65,26 +55,30 @@ impl Fetcher {
         filled: bool,
         size: u32,
     ) -> Result<String> {
+        let cache_path = drawable_cache_path(icon_name, style, filled, size)?;
+        if cache_path.is_file() {
+            return fs::read_to_string(&cache_path)
+                .with_context(|| format!("Failed to read {}", cache_path.display()));
+        }
+
         let url = github_xml_url(icon_name, style, filled, size);
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .with_context(|| format!("Failed to fetch {url}"))?;
+        let response = network::get(&self.client, &url)?;
 
         if response.status().is_success() {
-            return response
+            let xml = response
                 .text()
-                .with_context(|| format!("Failed to read response from {url}"));
+                .with_context(|| format!("Failed to read response from {url}"))?;
+            network::write_atomic(&cache_path, &xml)?;
+            return Ok(xml);
         }
 
         // Fallback: try SVG and convert to basic VectorDrawable
         let svg_url = github_svg_url(icon_name, style, filled);
-        let svg_response = self.client.get(&svg_url).send();
-        if let Ok(resp) = svg_response {
+        if let Ok(resp) = network::get(&self.client, &svg_url) {
             if resp.status().is_success() {
-                let svg = resp.text()?;
-                return Ok(svg_to_vector_drawable(&svg, size));
+                let xml = svg_to_vector_drawable(&resp.text()?, size);
+                network::write_atomic(&cache_path, &xml)?;
+                return Ok(xml);
             }
         }
 
@@ -117,26 +111,49 @@ impl Fetcher {
     }
 }
 
+/// Root of IconWire's download cache: `ICONWIRE_CACHE_DIR`, else the OS cache directory.
+pub fn cache_root() -> Result<std::path::PathBuf> {
+    if let Some(directory) = std::env::var_os("ICONWIRE_CACHE_DIR") {
+        return Ok(std::path::PathBuf::from(directory));
+    }
+    Ok(dirs::cache_dir()
+        .ok_or_else(|| anyhow::anyhow!("Could not determine cache directory"))?
+        .join("iconwire"))
+}
+
+fn icon_cache_path(
+    kind: &str,
+    icon_name: &str,
+    style: IconStyle,
+    filled: bool,
+    size: u32,
+    extension: &str,
+) -> Result<std::path::PathBuf> {
+    let variant = if filled { "filled" } else { "unfilled" };
+    Ok(cache_root()?
+        .join(kind)
+        .join(style.as_str())
+        .join(format!("{size}dp"))
+        .join(variant)
+        .join(format!("{icon_name}.{extension}")))
+}
+
 pub fn kotlin_vector_cache_path(
     icon_name: &str,
     style: IconStyle,
     filled: bool,
     size: u32,
 ) -> Result<std::path::PathBuf> {
-    let root = if let Some(directory) = std::env::var_os("ICONWIRE_CACHE_DIR") {
-        std::path::PathBuf::from(directory)
-    } else {
-        dirs::cache_dir()
-            .ok_or_else(|| anyhow::anyhow!("Could not determine cache directory"))?
-            .join("iconwire")
-    };
-    let variant = if filled { "filled" } else { "unfilled" };
-    Ok(root
-        .join("vectors")
-        .join(style.as_str())
-        .join(format!("{size}dp"))
-        .join(variant)
-        .join(format!("{icon_name}.kt")))
+    icon_cache_path("vectors", icon_name, style, filled, size, "kt")
+}
+
+pub fn drawable_cache_path(
+    icon_name: &str,
+    style: IconStyle,
+    filled: bool,
+    size: u32,
+) -> Result<std::path::PathBuf> {
+    icon_cache_path("drawables", icon_name, style, filled, size, "xml")
 }
 
 /// Extract the self-contained builder expression from Google's generated Kotlin file.

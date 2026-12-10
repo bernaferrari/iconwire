@@ -13,6 +13,8 @@ Run the checks for the component you changed from the repository root. Use stabl
 (cd plugin && ./gradlew test buildPlugin)
 ```
 
+The plugin's `CliArgsTest` checks every flag the plugin sends against the CLI's `--help`. It runs when `cli/target/debug/iconwire` exists (or `ICONWIRE_CLI` points at a binary) and is skipped otherwise, so build the CLI first when you change either side.
+
 The consumer tests exercise generated code. Run the Flutter test with Flutter and Dart on `PATH`. Run the Compose test with JDK 21 and Android SDK 36. The focused Kotlin generation test also requires `kotlinc` and Python 3.
 
 ```sh
@@ -23,9 +25,10 @@ python3 scripts/test-generated-kotlin.py
 
 ## Prepare a GitHub release
 
-1. Check the version in `cli/Cargo.toml`, `vscode/package.json`, and `plugin/gradle.properties`. Keep the packages and lockfiles in sync if you change a version.
-2. Confirm the repository, homepage, and issue URLs in the package metadata point at the project you are publishing. Confirm the publisher in `vscode/package.json` and the vendor details in `plugin/src/main/resources/META-INF/plugin.xml` before submitting either editor package to a marketplace.
-3. Build the CLI and editor packages locally. Use the [VS Code packaging instructions](../vscode/README.md#build-from-source) and the [Android Studio build instructions](../plugin/README.md#build-from-source). Install each package in its editor and test a scan, an insert, and a migration preview in a sample project.
-4. Push a `v*` version tag to trigger the [Release workflow](../.github/workflows/release.yml). It builds the CLI for four targets, the Android Studio plugin ZIP, and `iconwire-vscode.vsix`. The workflow attaches `SHA256SUMS` for the downloads. Check the assets and release notes before sharing the release.
+1. Move the **Unreleased** entries in [CHANGELOG.md](../CHANGELOG.md) under the new version and date. Any change to a surface listed in the [stability policy](stability.md) belongs under **Changed**, **Deprecated**, or **Removed**, with its migration step.
+2. Check the version in `cli/Cargo.toml`, `vscode/package.json`, and `plugin/gradle.properties`. Keep the packages and lockfiles in sync if you change a version.
+3. Confirm the repository, homepage, and issue URLs in the package metadata point at the project you are publishing. Confirm the publisher in `vscode/package.json` and the vendor details in `plugin/src/main/resources/META-INF/plugin.xml` before submitting either editor package to a marketplace.
+4. Build the CLI and editor packages locally. Use the [VS Code packaging instructions](../vscode/README.md#build-from-source) and the [Android Studio build instructions](../plugin/README.md#build-from-source). Install each package in its editor and test a scan, an insert, and a migration preview in a sample project.
+5. Push a `v*` version tag to trigger the [Release workflow](../.github/workflows/release.yml). It builds the CLI for four targets, the Android Studio plugin ZIP, and `iconwire-vscode.vsix`. The workflow attaches `SHA256SUMS` for the downloads. Check the assets and release notes before sharing the release.
 
 The GitHub release workflow attaches packages to the release. A listing in the Visual Studio Marketplace or JetBrains Marketplace requires a separate submission. [VS Code extension publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) · [JetBrains plugin publishing](https://plugins.jetbrains.com/docs/intellij/publishing-plugin.html)

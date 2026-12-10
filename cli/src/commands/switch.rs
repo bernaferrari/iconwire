@@ -4,7 +4,6 @@ use regex::Regex;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use walkdir::{DirEntry, WalkDir};
 
 use crate::cli::Backend;
 use crate::config::Config;
@@ -294,11 +293,8 @@ fn plan_icon_arguments(
         .map(|module| project.join(crate::config::module_path(module)))
         .unwrap_or_else(|| project.to_path_buf());
     let mut changed = Vec::new();
-    for entry in WalkDir::new(root)
-        .into_iter()
-        .filter_entry(is_source_entry)
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
+    for entry in
+        crate::core::walk::project_entries(&root).filter(|entry| entry.file_type().is_file())
     {
         let path = entry.path();
         if path.parent() == Some(icons_dir)
@@ -332,16 +328,16 @@ fn plan_icon_arguments(
         let mut updated = content.clone();
         let matches: Vec<_> = pattern
             .captures_iter(&masked)
-            .filter(|found| {
-                let whole = found.get(0).expect("match");
+            .filter_map(|found| {
+                let whole = found.get(0)?;
                 let qualified = found.get(1).is_some_and(|q| !q.as_str().is_empty());
                 let imported = package.is_some_and(|package| {
                     imports.contains(&format!("{package}.{}", &found[2]).as_str())
                 });
-                (qualified || imported || same_package || package.is_none())
-                    && crate::core::wiring::is_icon_argument(&masked[..whole.start()])
+                ((qualified || imported || same_package || package.is_none())
+                    && crate::core::wiring::is_icon_argument(&masked[..whole.start()]))
+                .then_some(whole.start())
             })
-            .map(|found| found.get(0).expect("match").start())
             .collect();
         if matches.is_empty() {
             continue;
@@ -352,15 +348,6 @@ fn plan_icon_arguments(
         changed.push((path.to_path_buf(), updated));
     }
     Ok(changed)
-}
-
-fn is_source_entry(entry: &DirEntry) -> bool {
-    let name = entry.file_name().to_string_lossy();
-    !entry.file_type().is_dir()
-        || !matches!(
-            name.as_ref(),
-            ".git" | ".gradle" | "build" | "target" | "node_modules"
-        )
 }
 
 pub(super) fn update_config_mode(project: &Path, mode: OutputMode, dry_run: bool) -> Result<()> {

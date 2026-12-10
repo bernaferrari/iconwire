@@ -53,12 +53,87 @@ impl Default for Config {
     }
 }
 
+/// Keys accepted in the `[flutter]` table of `iconwire.toml`.
+pub(crate) const FLUTTER_KEYS: &[&str] = &["file_layout", "file_case"];
+
+/// Settings removed in earlier releases, with what replaced them.
+const RENAMED_KEYS: &[(&str, &str)] = &[("generate_app_icons", "generate_icon_files")];
+const RENAMED_OUTPUT_MODES: &[(&str, &str)] = &[("compose-icons", "library")];
+
+/// Reject settings IconWire does not read, so a typo or a removed key fails loudly
+/// instead of silently falling back to a default.
+fn validate_keys(content: &str) -> Result<()> {
+    let table: toml::Table = toml::from_str(content)?;
+    let known: Vec<String> = match serde_json::to_value(Config::default()) {
+        Ok(serde_json::Value::Object(fields)) => fields.keys().cloned().collect(),
+        _ => Vec::new(),
+    };
+    let known: Vec<&str> = known.iter().map(String::as_str).collect();
+    let mut problems = Vec::new();
+    for (key, value) in &table {
+        if key == "flutter" {
+            match value.as_table() {
+                Some(flutter) => problems.extend(
+                    flutter
+                        .keys()
+                        .filter(|key| !FLUTTER_KEYS.contains(&key.as_str()))
+                        .map(|key| unknown_key(&format!("flutter.{key}"), key, FLUTTER_KEYS)),
+                ),
+                None => problems.push("`flutter` must be a table, such as [flutter]".into()),
+            }
+        } else if !known.contains(&key.as_str()) {
+            problems.push(unknown_key(key, key, &known));
+        }
+    }
+    if let Some(mode) = table.get("output_mode").and_then(toml::Value::as_str) {
+        if let Some((_, replacement)) = RENAMED_OUTPUT_MODES.iter().find(|(old, _)| *old == mode) {
+            problems.push(format!(
+                "output_mode = \"{mode}\" was renamed to \"{replacement}\""
+            ));
+        }
+    }
+    anyhow::ensure!(problems.is_empty(), "{}", problems.join("\n"));
+    Ok(())
+}
+
+fn unknown_key(display: &str, key: &str, known: &[&str]) -> String {
+    if let Some((_, replacement)) = RENAMED_KEYS.iter().find(|(old, _)| *old == key) {
+        return format!("`{display}` was renamed to `{replacement}`");
+    }
+    match known
+        .iter()
+        .map(|candidate| (edit_distance(key, candidate), candidate))
+        .filter(|(distance, _)| *distance <= 2)
+        .min()
+    {
+        Some((_, suggestion)) => {
+            format!("unknown setting `{display}`; did you mean `{suggestion}`?")
+        }
+        None => format!("unknown setting `{display}`"),
+    }
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut current = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let substitution = previous[j] + usize::from(ca != *cb);
+            current.push(substitution.min(previous[j + 1] + 1).min(current[j] + 1));
+        }
+        previous = current;
+    }
+    previous[b.len()]
+}
+
 impl Config {
     pub fn load(project: &Path) -> Result<Self> {
         let path = project.join("iconwire.toml");
         if path.exists() {
             let content = std::fs::read_to_string(&path)
                 .with_context(|| format!("Failed to read {}", path.display()))?;
+            validate_keys(&content).with_context(|| format!("Invalid {}", path.display()))?;
             let config: Config = toml::from_str(&content)
                 .with_context(|| format!("Failed to parse {}", path.display()))?;
             Ok(config)
@@ -181,6 +256,37 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    #[test]
+    fn rejects_unknown_and_renamed_settings_with_hints() {
+        let error = validate_keys("outptu_mode = \"xml\"\ngenerate_app_icons = false\nmystery = 1\n[flutter]\nfile_case = \"snake_case\"\nfile_layot = \"compact\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("did you mean `output_mode`"), "{error}");
+        assert!(
+            error.contains("`generate_app_icons` was renamed to `generate_icon_files`"),
+            "{error}"
+        );
+        assert!(error.contains("unknown setting `mystery`"), "{error}");
+        assert!(
+            error.contains("`flutter.file_layot`; did you mean `file_layout`"),
+            "{error}"
+        );
+        assert!(!error.contains("file_case"), "{error}");
+        let error = validate_keys("output_mode = \"compose-icons\"")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("renamed to \"library\""), "{error}");
+    }
+
+    #[test]
+    fn accepts_every_documented_setting() {
+        let example = include_str!("../../iconwire.toml.example");
+        validate_keys(example).unwrap();
+        validate_keys(include_str!(
+            "../../fixtures/sample-compose-app/iconwire.toml"
+        ))
+        .unwrap();
+    }
     #[test]
     fn xml_drawables_distinguish_fill_style_and_rtl() {
         let config = Config::default();

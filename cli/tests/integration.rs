@@ -173,7 +173,7 @@ fun Demo() {
         &HashMap::new(),
         Some("com.example.ui.icons".to_string()),
     );
-    let (output, _) = engine.preview_content(input, None);
+    let (output, _) = engine.preview_content(input, None).unwrap();
 
     assert!(output.contains("import com.example.ui.icons.FavoriteIcon"));
     assert!(
@@ -901,4 +901,53 @@ fn inline_gradle_block_keeps_existing_and_generated_dependencies_inside() {
         .unwrap();
     assert!(body.contains("implementation(libs.existing)"));
     assert!(body.contains("implementation(\"com.composables:"));
+}
+
+#[test]
+fn offline_apply_uses_the_cache_and_fails_cleanly_without_it() {
+    let fixture = review_fixture();
+    let root = fixture.path();
+    fs::write(
+        root.join("iconwire.toml"),
+        "module = \":app\"\npackage = \"com.example.icons\"\nicons_dir = \"icons\"\noutput_mode = \"vector\"\n",
+    )
+    .unwrap();
+    review_commit(root);
+    let offline_import = || {
+        Command::new(env!("CARGO_BIN_EXE_iconwire"))
+            .args(["--offline", "import", "home", "--auto-yes", "--project"])
+            .arg(root)
+            .env("ICONWIRE_CACHE_DIR", root.join("cache"))
+            .output()
+            .unwrap()
+    };
+
+    // Cache miss: refuse to download, explain why, and leave the worktree untouched.
+    let output = offline_import();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Offline mode"));
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&status.stdout).trim().is_empty());
+
+    // Cache hit: the same command succeeds without the network.
+    let cached = root.join("cache/vectors/outlined/24dp/unfilled/home.kt");
+    fs::create_dir_all(cached.parent().unwrap()).unwrap();
+    fs::write(
+        &cached,
+        "val home = ImageVector.Builder(name = \"home\", defaultWidth = 24.dp).apply { path { moveTo(1f, 2f) } }.build()",
+    )
+    .unwrap();
+    let output = offline_import();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let generated = fs::read_to_string(root.join("app/icons/OutlinedHome.kt")).unwrap();
+    assert!(generated.contains("moveTo(1f, 2f)"));
 }

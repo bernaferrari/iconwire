@@ -171,16 +171,18 @@ pub fn run(
     if config.remove_deprecated_deps && !report.deprecated_deps.is_empty() && !dry_run && !remaining
     {
         println!("\n{}", "Step 4: Removing deprecated dependencies...".bold());
+        // A file that declares both core and extended is edited once per coordinate.
+        let mut modified = std::collections::BTreeSet::new();
         for dep in &report.deprecated_deps {
-            let modified_files = gradle::remove_deprecated_dep_scoped(
+            modified.extend(gradle::remove_deprecated_dep_scoped(
                 &project,
                 &dep.coordinate,
                 config.module.as_deref(),
                 false,
-            )?;
-            for f in modified_files {
-                println!("  {} {}", "✓".green(), f.display());
-            }
+            )?);
+        }
+        for f in modified {
+            println!("  {} {}", "✓".green(), f.display());
         }
     } else if config.remove_deprecated_deps
         && !report.deprecated_deps.is_empty()

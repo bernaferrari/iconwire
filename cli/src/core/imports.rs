@@ -20,42 +20,43 @@ pub fn fix_kotlin_imports(content: &str, probe: &str, new_imports: &[String]) ->
         .collect()
 }
 
+/// Insert `import_line` (one or more `\n`-separated imports) after the last import,
+/// else after the package line, else at the top. Matches are made on the masked
+/// source so `import` text inside strings or comments is never an anchor, and the
+/// inserted lines use the file's own line ending.
 pub fn insert_imports(content: &str, import_line: &str) -> String {
-    let import_re = Regex::new(r"(?m)^import[^\S\r\n]+[^\r\n]*\r?\n?").unwrap();
-    if let Some(last) = import_re.find_iter(content).last() {
-        let mut out = String::with_capacity(content.len() + import_line.len() + 2);
-        out.push_str(&content[..last.end()]);
-        if !out.ends_with('\n') {
-            out.push('\n');
-        }
-        out.push_str(import_line);
-        out.push('\n');
-        out.push_str(&content[last.end()..]);
-        return out;
+    let newline = if content.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let block = import_line.lines().collect::<Vec<_>>().join(newline) + newline;
+    let masked = crate::core::scanner::mask_kotlin_non_code(content);
+    let import_re = static_regex!(r"(?m)^[^\S\r\n]*import[^\S\r\n]+[^\r\n]*\r?\n?");
+    let package_re = static_regex!(r"(?m)^[^\S\r\n]*package[^\S\r\n]+[^\r\n]*\r?\n?");
+    let anchor = import_re
+        .find_iter(&masked)
+        .last()
+        .or_else(|| package_re.find(&masked))
+        .map(|found| found.end());
+    let Some(insert_at) = anchor else {
+        return format!("{block}{content}");
+    };
+    let mut out = String::with_capacity(content.len() + block.len() + newline.len());
+    out.push_str(&content[..insert_at]);
+    if !out.ends_with('\n') {
+        out.push_str(newline);
     }
-    let package_re = Regex::new(r"(?m)^package[^\S\r\n]+[^\r\n]+").unwrap();
-    if let Some(m) = package_re.find(content) {
-        let insert_at = content[m.end()..]
-            .find('\n')
-            .map(|i| m.end() + i + 1)
-            .unwrap_or(content.len());
-        let mut out = String::with_capacity(content.len() + import_line.len() + 2);
-        out.push_str(&content[..insert_at]);
-        if !content[..insert_at].ends_with('\n') {
-            out.push('\n');
-        }
-        out.push_str(import_line);
-        out.push('\n');
-        out.push_str(&content[insert_at..]);
-        return out;
-    }
-
-    format!("{import_line}\n{content}")
+    out.push_str(&block);
+    out.push_str(&content[insert_at..]);
+    out
 }
 
 fn stale_material_icon_imports(content: &str) -> std::collections::HashSet<String> {
     let body = strip_import_lines(&crate::core::scanner::mask_kotlin_non_code(content));
-    let import_re = Regex::new(r"^import\s+androidx\.compose\.material\.icons(?:\.[A-Za-z_][A-Za-z0-9_]*)*\.([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?;?$").unwrap();
+    let import_re = static_regex!(
+        r"^import\s+androidx\.compose\.material\.icons(?:\.[A-Za-z_][A-Za-z0-9_]*)*\.([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?;?$"
+    );
     content
         .lines()
         .map(str::trim)
@@ -63,10 +64,13 @@ fn stale_material_icon_imports(content: &str) -> std::collections::HashSet<Strin
             let Some(cap) = import_re.captures(line) else {
                 return false;
             };
-            let symbol = cap.get(2).unwrap_or_else(|| cap.get(1).unwrap()).as_str();
-            !Regex::new(&format!(r"\b{}\b", regex::escape(symbol)))
-                .unwrap()
-                .is_match(&body)
+            let Some(symbol) = cap.get(2).or_else(|| cap.get(1)) else {
+                return false;
+            };
+            // Keep the import if its usage check cannot be built: removing a used import
+            // breaks the build, while keeping an unused one only leaves a warning.
+            !Regex::new(&format!(r"\b{}\b", regex::escape(symbol.as_str())))
+                .map_or(true, |used| used.is_match(&body))
         })
         .map(str::to_owned)
         .collect()
@@ -119,6 +123,30 @@ mod tests {
         let input = "package com.example.app\n\nimport androidx.compose.material.icons.filled.Favorite\n\nfun main() {\n    FavoriteIcon(contentDescription = \"Favorite\")\n}\n";
         let output = fix(input, input, &[]);
         assert!(!output.contains("material.icons"));
+    }
+
+    #[test]
+    fn ignores_import_lines_inside_strings_and_comments() {
+        let input = "package app\n\nimport a.B\n\nval t = \"\"\"\nimport fake.Thing\n\"\"\"\n/*\nimport other.Thing\n*/\n";
+        let output = insert_imports(input, "import app.icons.Home");
+        assert!(output.starts_with("package app\n\nimport a.B\nimport app.icons.Home\n\nval t"));
+    }
+
+    #[test]
+    fn inserted_imports_keep_crlf_line_endings() {
+        let input = "package app\r\n\r\nimport a.B\r\n\r\nval x = 1\r\n";
+        let output = insert_imports(input, "import app.icons.Home\nimport app.icons.Search");
+        assert_eq!(
+            output,
+            "package app\r\n\r\nimport a.B\r\nimport app.icons.Home\r\nimport app.icons.Search\r\n\r\nval x = 1\r\n"
+        );
+        let no_imports = insert_imports("package app\r\nval x = 1", "import app.icons.Home");
+        assert_eq!(
+            no_imports,
+            "package app\r\nimport app.icons.Home\r\nval x = 1"
+        );
+        let at_end = insert_imports("package app", "import app.icons.Home");
+        assert_eq!(at_end, "package app\nimport app.icons.Home\n");
     }
 
     #[test]

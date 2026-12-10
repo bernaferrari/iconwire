@@ -4,7 +4,7 @@ export interface UsageLocation {
   match_text: string;
 }
 
-/** Build a VS Code–style range from CLI scan coordinates (1-based line/column). */
+/** Build a VS Code–style range from CLI scan coordinates (1-based line, 1-based UTF-16 column). */
 export function diagnosticRangeFromUsage(usage: UsageLocation): {
   startLine: number;
   startCol: number;

@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.iconwire.model.SymbolEntry
 import com.iconwire.model.SymbolIndex
+import com.iconwire.util.CacheFiles
 import com.iconwire.util.IconSearch
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
@@ -14,6 +15,7 @@ import java.io.File
 class IconIndexService {
     private val log = Logger.getInstance(IconIndexService::class.java)
     private val gson = Gson()
+    @Volatile
     private var cachedIndex: SymbolIndex? = null
 
     companion object {
@@ -21,6 +23,17 @@ class IconIndexService {
 
         fun getInstance(): IconIndexService =
             ApplicationManager.getApplication().getService(IconIndexService::class.java)
+
+        /** Parse a Material Symbols `.codepoints` file: `name hex` per line, sorted by name. */
+        fun parseCodepoints(lines: List<String>): List<SymbolEntry> = lines
+            .mapNotNull { line ->
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) return@mapNotNull null
+                val parts = trimmed.split(Regex("\\s+"), limit = 2)
+                if (parts.size != 2) return@mapNotNull null
+                SymbolEntry(name = parts[0], codepoint = parts[1].lowercase())
+            }
+            .sortedBy { it.name }
     }
 
     fun getIndex(): SymbolIndex {
@@ -45,8 +58,7 @@ class IconIndexService {
         fontService.ensureAllAssets(refresh = true)
         val index = parseCodepointsFile(fontService.ensureCodepoints())
         val cacheFile = indexCachePath()
-        cacheFile.parentFile?.mkdirs()
-        cacheFile.writeText(gson.toJson(SymbolIndexDto.fromModel(index)))
+        CacheFiles.writeAtomically(cacheFile, gson.toJson(SymbolIndexDto.fromModel(index)).toByteArray())
         cachedIndex = index
         return index
     }
@@ -70,15 +82,7 @@ class IconIndexService {
 
     private fun parseCodepointsFile(file: File): SymbolIndex {
         if (!file.exists()) return SymbolIndex(icons = fallbackIcons())
-        val icons = file.readLines()
-            .mapNotNull { line ->
-                val trimmed = line.trim()
-                if (trimmed.isEmpty() || trimmed.startsWith("#")) return@mapNotNull null
-                val parts = trimmed.split(Regex("\\s+"), limit = 2)
-                if (parts.size != 2) return@mapNotNull null
-                SymbolEntry(name = parts[0], codepoint = parts[1].lowercase())
-            }
-            .sortedBy { it.name }
+        val icons = parseCodepoints(file.readLines())
         return SymbolIndex(
             version = 2,
             updatedAt = System.currentTimeMillis().toString(),

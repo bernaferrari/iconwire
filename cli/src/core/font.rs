@@ -28,15 +28,7 @@ pub fn font_url(style: IconStyle) -> String {
 }
 
 pub fn cache_dir() -> Result<PathBuf> {
-    let dir = if let Some(directory) = std::env::var_os("ICONWIRE_CACHE_DIR") {
-        PathBuf::from(directory)
-    } else {
-        dirs::cache_dir()
-            .ok_or_else(|| anyhow::anyhow!("Could not determine cache directory"))?
-            .join("iconwire")
-    }
-    .join("fonts");
-    Ok(dir)
+    Ok(crate::core::fetcher::cache_root()?.join("fonts"))
 }
 
 pub fn codepoints_cache_path() -> Result<PathBuf> {
@@ -99,14 +91,7 @@ pub fn kotlin_unicode_literal(hex: &str) -> Result<String> {
 }
 
 pub fn download_bytes(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>> {
-    let response = client
-        .get(url)
-        .send()
-        .with_context(|| format!("Failed to fetch {url}"))?;
-    if !response.status().is_success() {
-        bail!("HTTP {} fetching {url}", response.status());
-    }
-    Ok(response.bytes()?.to_vec())
+    crate::core::network::download_bytes(client, url)
 }
 
 pub fn ensure_codepoints_cached(
@@ -117,10 +102,9 @@ pub fn ensure_codepoints_cached(
     if !refresh && path.exists() {
         return Ok(fs::read_to_string(&path)?);
     }
-    fs::create_dir_all(path.parent().unwrap())?;
     let content = download_bytes(client, &codepoints_url())?;
     let text = String::from_utf8(content)?;
-    fs::write(&path, &text)?;
+    crate::core::network::write_atomic(&path, &text)?;
     Ok(text)
 }
 
@@ -133,9 +117,8 @@ pub fn ensure_font_cached(
     if !refresh && path.exists() {
         return Ok(path);
     }
-    fs::create_dir_all(path.parent().unwrap())?;
     let bytes = download_bytes(client, &font_url(style))?;
-    fs::write(&path, bytes)?;
+    crate::core::network::write_atomic(&path, bytes)?;
     Ok(path)
 }
 
@@ -198,7 +181,7 @@ fn chrono_lite_now() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
     format!("{secs}")
 }

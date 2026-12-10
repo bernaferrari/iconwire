@@ -1,6 +1,7 @@
 package com.iconwire.services
 
 import com.iconwire.settings.IconWireSettings
+import com.iconwire.util.CliArgs
 import com.iconwire.util.CliPathResolver
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.OSProcessHandler
@@ -33,9 +34,7 @@ class CliService(private val project: Project) {
         return future.get()
     }
 
-    private fun baseArgs(): MutableList<String> {
-        return mutableListOf("--project", project.basePath ?: ".")
-    }
+    private val root: String? get() = project.basePath
 
     fun runAsync(vararg args: String): CompletableFuture<CliResult> {
         val future = CompletableFuture<CliResult>()
@@ -77,14 +76,13 @@ class CliService(private val project: Project) {
         return future
     }
 
-    fun scan(): CompletableFuture<CliResult> =
-        runAsync("scan", *baseArgs().toTypedArray())
+    fun scan(): CompletableFuture<CliResult> = run(CliArgs.scan(root))
 
     fun scanWithExport(): CompletableFuture<ScanExportResult> {
         val exportFile = File.createTempFile("iconwire-scan-", ".json").apply {
             deleteOnExit()
         }
-        return runAsync("scan", *baseArgs().toTypedArray(), "--export", exportFile.absolutePath)
+        return run(CliArgs.scan(root, exportFile.absolutePath))
             .thenApply { result ->
                 ScanExportResult(
                     result = result,
@@ -98,20 +96,9 @@ class CliService(private val project: Project) {
     }
 
     fun import(iconName: String, style: String, filled: Boolean, size: Int): CompletableFuture<CliResult> {
-        val settings = IconWireSettings.getInstance()
-        val args = mutableListOf(
-            "import",
-            "--auto-yes",
-            iconName,
-            *baseArgs().toTypedArray(),
-            "--style", style,
-            "--size", size.toString(),
-        )
-        if (filled) args.add("--filled")
-        if (!ProjectService.getInstance(project).shouldGenerateIconFiles(settings.generateIconFiles)) {
-            args.add("--no-icon-files")
-        }
-        return runAsync(*args.toTypedArray())
+        val generateIconFiles = ProjectService.getInstance(project)
+            .shouldGenerateIconFiles(IconWireSettings.getInstance().generateIconFiles)
+        return run(CliArgs.import(root, iconName, style, filled, size, generateIconFiles))
     }
 
     fun migrate(
@@ -120,16 +107,8 @@ class CliService(private val project: Project) {
         force: Boolean = false,
         target: String? = null,
         source: String? = null,
-    ): CompletableFuture<CliResult> {
-        val args = mutableListOf("migrate", *baseArgs().toTypedArray())
-        if (dryRun) args.add("--dry-run")
-        if (target != null) args.addAll(listOf("--to", target))
-        if (source != null) args.addAll(listOf("--from", source))
-        if (interactive) args.add("--interactive")
-        if (force) args.add("--force")
-        if (!dryRun && !interactive && !force) args.add("--auto-yes")
-        return runAsync(*args.toTypedArray())
-    }
+    ): CompletableFuture<CliResult> =
+        run(CliArgs.migrate(root, dryRun, interactive, force, target, source))
 
     fun replace(
         icons: List<String>,
@@ -138,48 +117,23 @@ class CliService(private val project: Project) {
         interactive: Boolean = false,
         force: Boolean = false,
         import: Boolean = false,
-    ): CompletableFuture<CliResult> {
-        val args = mutableListOf("replace", *baseArgs().toTypedArray())
-        if (all) {
-            args.add("--all")
-        } else {
-            args.addAll(icons)
-        }
-        if (dryRun) args.add("--dry-run")
-        if (interactive) args.add("--interactive")
-        if (force) args.add("--force")
-        if (import) args.add("--import")
-        if (!dryRun && !interactive && !force) args.add("--auto-yes")
-        return runAsync(*args.toTypedArray())
-    }
+    ): CompletableFuture<CliResult> =
+        run(CliArgs.replace(root, icons, all, dryRun, interactive, force, import))
 
-    fun refreshIndex(): CompletableFuture<CliResult> =
-        runAsync("index", "--refresh")
+    fun refreshIndex(): CompletableFuture<CliResult> = run(CliArgs.refreshIndex())
 
-    fun cleanup(apply: Boolean = false, force: Boolean = false): CompletableFuture<CliResult> {
-        val args = mutableListOf("cleanup", *baseArgs().toTypedArray())
-        if (apply) {
-            args.add("--apply")
-            args.add(if (force) "--force" else "--auto-yes")
-        }
-        return runAsync(*args.toTypedArray())
-    }
+    fun cleanup(apply: Boolean = false, force: Boolean = false): CompletableFuture<CliResult> =
+        run(CliArgs.cleanup(root, apply, force))
 
     fun switchBackend(
         backend: String,
         dryRun: Boolean = false,
         cleanupSource: Boolean = false,
         force: Boolean = false,
-    ): CompletableFuture<CliResult> {
-        val args = mutableListOf("switch", backend, *baseArgs().toTypedArray())
-        if (dryRun) {
-            args.add("--dry-run")
-        } else {
-            args.add(if (force) "--force" else "--auto-yes")
-        }
-        if (cleanupSource) args.add("--cleanup-source")
-        return runAsync(*args.toTypedArray())
-    }
+    ): CompletableFuture<CliResult> =
+        run(CliArgs.switchBackend(root, backend, dryRun, cleanupSource, force))
+
+    private fun run(args: List<String>): CompletableFuture<CliResult> = runAsync(*args.toTypedArray())
 
     fun resolvedConfig(): CompletableFuture<ProjectConfig> =
         exportConfig().thenApply { file ->
@@ -193,7 +147,7 @@ class CliService(private val project: Project) {
         val exportFile = File.createTempFile("iconwire-config-", ".json").apply {
             deleteOnExit()
         }
-        return runAsync("config", *baseArgs().toTypedArray(), "--export", exportFile.absolutePath)
+        return run(CliArgs.config(root, exportFile.absolutePath))
             .thenApply { result ->
                 if (result.success && exportFile.exists() && exportFile.length() > 0) {
                     exportFile

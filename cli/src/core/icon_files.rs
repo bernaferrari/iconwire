@@ -556,13 +556,9 @@ fn placeholder_vector_builder(property: &str) -> String {
 }
 
 fn metadata_re() -> &'static regex::Regex {
-    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        regex::Regex::new(
-            r#"// <iconwire-icon compose="([^"]+)" symbol="([^"]+)" style="([^"]+)" filled="(true|false)" autoMirrored="(true|false)">"#,
-        )
-        .unwrap()
-    })
+    static_regex!(
+        r#"// <iconwire-icon compose="([^"]+)" symbol="([^"]+)" style="([^"]+)" filled="(true|false)" autoMirrored="(true|false)">"#
+    )
 }
 
 /// Parse one generated icon file back into the entry it was generated from.

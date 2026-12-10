@@ -33,6 +33,42 @@ const TOOL_FILES: &[(&str, &str)] = &[
         "lib/references.dart",
         include_str!("../../flutter_support/lib/references.dart"),
     ),
+    (
+        "lib/src/ast.dart",
+        include_str!("../../flutter_support/lib/src/ast.dart"),
+    ),
+    (
+        "lib/src/editor.dart",
+        include_str!("../../flutter_support/lib/src/editor.dart"),
+    ),
+    (
+        "lib/src/files.dart",
+        include_str!("../../flutter_support/lib/src/files.dart"),
+    ),
+    (
+        "lib/src/generated_icons.dart",
+        include_str!("../../flutter_support/lib/src/generated_icons.dart"),
+    ),
+    (
+        "lib/src/migration.dart",
+        include_str!("../../flutter_support/lib/src/migration.dart"),
+    ),
+    (
+        "lib/src/model.dart",
+        include_str!("../../flutter_support/lib/src/model.dart"),
+    ),
+    (
+        "lib/src/project.dart",
+        include_str!("../../flutter_support/lib/src/project.dart"),
+    ),
+    (
+        "lib/src/runtime_source.dart",
+        include_str!("../../flutter_support/lib/src/runtime_source.dart"),
+    ),
+    (
+        "lib/src/verification.dart",
+        include_str!("../../flutter_support/lib/src/verification.dart"),
+    ),
 ];
 /// Marks where the Dart generator expects the extracted outline.
 const PATH_PLACEHOLDER: &str = "<iconwire:path>";
@@ -535,4 +571,38 @@ fn persist(path: &Path, bytes: &[u8]) -> Result<()> {
     temporary.write_all(bytes)?;
     temporary.persist(path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tool_files_tests {
+    use super::TOOL_FILES;
+    use std::path::Path;
+
+    /// The helper is compiled from these embedded copies, so a Dart file that exists on
+    /// disk but is missing here would only fail on a user's machine.
+    #[test]
+    fn every_dart_helper_source_is_embedded() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("flutter_support");
+        for entry in walkdir::WalkDir::new(&root)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry.path().extension().is_some_and(|ext| ext == "dart")
+                    && !entry
+                        .path()
+                        .components()
+                        .any(|part| part.as_os_str() == ".dart_tool")
+            })
+        {
+            let relative = entry.path().strip_prefix(&root).unwrap();
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            let embedded = TOOL_FILES.iter().find(|(path, _)| *path == relative);
+            let on_disk = std::fs::read_to_string(entry.path()).unwrap();
+            assert_eq!(
+                embedded.map(|(_, contents)| *contents),
+                Some(on_disk.as_str()),
+                "{relative} must be listed in TOOL_FILES"
+            );
+        }
+    }
 }

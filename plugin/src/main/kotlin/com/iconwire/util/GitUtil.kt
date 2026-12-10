@@ -15,12 +15,17 @@ object GitUtil {
         }
 
         val porcelain = runGit(projectRoot, "status", "--porcelain").orEmpty()
-        val dirtyFiles = porcelain.lines()
-            .filter { it.isNotBlank() }
-            .map { it.drop(3).trim() }
-
-        return Status(isRepo = true, dirtyFiles = dirtyFiles)
+        return Status(isRepo = true, dirtyFiles = parsePorcelain(porcelain))
     }
+
+    /** Paths from `git status --porcelain` v1, using the new path for renames and copies. */
+    fun parsePorcelain(porcelain: String): List<String> = porcelain.lines()
+        .filter { it.length > 3 }
+        .map { line ->
+            val path = line.substring(3)
+            val target = if (line[0] == 'R' || line[0] == 'C') path.substringAfter(" -> ") else path
+            target.trim().removeSurrounding("\"")
+        }
 
     private fun runGit(projectRoot: String, vararg args: String): String? {
         return try {

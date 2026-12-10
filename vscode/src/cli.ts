@@ -13,6 +13,20 @@ export interface CliResult {
   success: boolean;
 }
 
+let tempCounter = 0;
+
+/**
+ * A fresh export path per call. Timestamps alone collide when two scans start in
+ * the same millisecond, and the first to finish would delete the other's file.
+ */
+export function uniqueTempPath(kind: string): string {
+  tempCounter += 1;
+  return path.join(
+    os.tmpdir(),
+    `iconwire-${kind}-${process.pid}-${Date.now()}-${tempCounter}.json`,
+  );
+}
+
 export class IconWireCli {
   constructor(public readonly workspaceRoot: string) {}
 
@@ -79,10 +93,7 @@ export class IconWireCli {
   }
 
   async scanExport(): Promise<ScanReport | null> {
-    const exportPath = path.join(
-      os.tmpdir(),
-      `iconwire-scan-${Date.now()}.json`,
-    );
+    const exportPath = uniqueTempPath("scan");
     const result = await this.run([
       "scan",
       ...this.projectArgs(),
@@ -108,10 +119,7 @@ export class IconWireCli {
   }
 
   async exportConfig(): Promise<ProjectConfig | null> {
-    const exportPath = path.join(
-      os.tmpdir(),
-      `iconwire-config-${Date.now()}.json`,
-    );
+    const exportPath = uniqueTempPath("config");
     const result = await this.run([
       "config",
       ...this.projectArgs(),
@@ -138,10 +146,7 @@ export class IconWireCli {
   }
 
   async indexExport(refresh = false): Promise<SymbolIndex | null> {
-    const exportPath = path.join(
-      os.tmpdir(),
-      `iconwire-index-${Date.now()}.json`,
-    );
+    const exportPath = uniqueTempPath("index");
     const args = ["index", "--output", exportPath];
     if (refresh) {
       args.push("--refresh");

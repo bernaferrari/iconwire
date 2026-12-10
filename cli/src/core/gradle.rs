@@ -268,10 +268,11 @@ fn insert_dependencies(
         || original.contains("org.jetbrains.kotlin.multiplatform")
         || original.contains("kotlin(\"multiplatform\")");
     let block_line = common.or(if multiplatform { None } else { top_level });
-    if let Some(index) = block_line {
+    if let Some((index, open)) =
+        block_line.and_then(|index| lines[index].find('{').map(|open| (index, open)))
+    {
         let outer_indent = leading_whitespace(&lines[index]).to_owned();
         let indent = format!("{outer_indent}    ");
-        let open = lines[index].find('{').expect("matched a Gradle block");
         let tail = lines[index][open + 1..].trim().to_owned();
         let mut inserted = dependency_lines(&indent);
         if !tail.is_empty() && !tail.starts_with("//") {
@@ -310,7 +311,9 @@ fn dependency_blocks(lines: &[String]) -> (Option<usize>, Option<usize>, bool) {
     let mut blocks = Vec::new();
     let mut top_level = None;
     let mut has_multiplatform_source_sets = false;
-    let common_main = Regex::new(r"^(?:commonMain|val\s+commonMain\s+by\s+(?:getting|creating)|(?:getByName|named)\s*\(\s*\))$").unwrap();
+    let common_main = static_regex!(
+        r"^(?:commonMain|val\s+commonMain\s+by\s+(?:getting|creating)|(?:getByName|named)\s*\(\s*\))$"
+    );
 
     for (index, line) in masked.lines().enumerate() {
         let mut start = 0;
@@ -381,9 +384,7 @@ fn coordinate_needle(coordinate: &str) -> String {
 }
 
 fn gradle_files(project: &Path) -> Vec<PathBuf> {
-    WalkDir::new(project)
-        .into_iter()
-        .filter_map(|e| e.ok())
+    crate::core::walk::project_entries(project)
         .filter(|e| e.file_type().is_file())
         .map(|e| e.path().to_path_buf())
         .filter(|path| {
@@ -399,11 +400,7 @@ fn version_catalog_files(project: &Path) -> Vec<PathBuf> {
     if direct.is_file() {
         files.push(direct);
     }
-    for entry in WalkDir::new(project)
-        .max_depth(4)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
+    for entry in crate::core::walk::project_entries(project).filter(|entry| entry.depth() <= 4) {
         let path = entry.path();
         if path.file_name().and_then(|n| n.to_str()) == Some("libs.versions.toml") {
             files.push(path.to_path_buf());
@@ -506,17 +503,41 @@ fn strip_deprecated_from_gradle(
                 continue;
             }
             remove[idx] = true;
+            // `implementation(\n    "coordinate"\n)`: drop the whole call, not just its argument.
+            if let Some((open, close)) = enclosing_single_argument_call(&lines, idx) {
+                for slot in remove.iter_mut().take(close + 1).skip(open) {
+                    *slot = true;
+                }
+                idx = close + 1;
+                continue;
+            }
         }
         idx += 1;
     }
 
-    join_lines(&lines, &remove)
+    join_lines(content, &lines, &remove)
+}
+
+/// When line `idx` is the only argument of a call that opens on an earlier line
+/// (`name(`) and closes on a later one (`)`), return the call's first and last lines.
+fn enclosing_single_argument_call(lines: &[&str], idx: usize) -> Option<(usize, usize)> {
+    let is_blank = |line: &str| {
+        let trimmed = line.trim();
+        trimmed.is_empty() || trimmed.starts_with("//")
+    };
+    let open = (0..idx).rev().find(|&line| !is_blank(lines[line]))?;
+    if !is_block_opener(lines[open]) {
+        return None;
+    }
+    let close = (idx + 1..lines.len()).find(|&line| !is_blank(lines[line]))?;
+    let closing = lines[close].trim();
+    (closing == ")" || closing == "),").then_some((open, close))
 }
 
 fn strip_deprecated_from_version_catalog(content: &str, needle: &str) -> String {
     let lines: Vec<&str> = content.lines().collect();
     let mut remove = vec![false; lines.len()];
-    let entry_re = Regex::new(r#"^\s*([A-Za-z0-9_.-]+)\s*=\s*\{([^}]+)\}\s*$"#).unwrap();
+    let entry_re = static_regex!(r#"^\s*([A-Za-z0-9_.-]+)\s*=\s*\{([^}]+)\}\s*$"#);
 
     for (idx, line) in lines.iter().enumerate() {
         let Some(cap) = entry_re.captures(line) else {
@@ -535,7 +556,7 @@ fn strip_deprecated_from_version_catalog(content: &str, needle: &str) -> String 
         }
     }
 
-    join_lines(&lines, &remove)
+    join_lines(content, &lines, &remove)
 }
 
 fn line_references_deprecated(line: &str, needle: &str, catalog_aliases: &HashSet<String>) -> bool {
@@ -574,19 +595,28 @@ fn find_block_end(lines: &[&str], start: usize) -> usize {
     start
 }
 
-fn join_lines(lines: &[&str], remove: &[bool]) -> String {
-    let mut out = String::new();
-    for (idx, line) in lines.iter().enumerate() {
-        if remove.get(idx).copied().unwrap_or(false) {
-            continue;
-        }
-        out.push_str(line);
-        out.push('\n');
+/// Rejoin the kept lines with the file's own line ending. Untouched files are returned
+/// unchanged so callers can compare against the original to detect edits.
+fn join_lines(content: &str, lines: &[&str], remove: &[bool]) -> String {
+    if !remove.contains(&true) {
+        return content.to_owned();
     }
-    while out.ends_with("\n\n\n") {
-        out.pop();
-    }
-    out.trim_end().to_string() + "\n"
+    let newline = if content.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let kept: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(idx, _)| !remove.get(*idx).copied().unwrap_or(false))
+        .map(|(_, line)| *line)
+        .collect();
+    let mut out = kept.join(newline);
+    let trimmed = out.trim_end().len();
+    out.truncate(trimmed);
+    out.push_str(newline);
+    out
 }
 
 /// Keep dependencies when unsupported or deliberately ignored imports remain.
@@ -714,8 +744,26 @@ mod tests {
             "androidx.compose.material:material-icons-extended",
             &aliases,
         );
-        assert!(!output.contains("material-icons-extended"));
-        assert!(output.contains("material3"));
+        assert_eq!(
+            output,
+            "dependencies {\n    implementation(\"androidx.compose.ui:ui\")\n    implementation(\"androidx.compose.material3:material3\")\n}\n"
+        );
+    }
+
+    #[test]
+    fn keeps_crlf_and_leaves_unrelated_files_byte_identical() {
+        let aliases = HashSet::new();
+        let needle = "androidx.compose.material:material-icons-extended";
+        let input = "dependencies {\r\n    implementation(\"androidx.compose.material:material-icons-extended\")\r\n    implementation(\"a:b\")\r\n}\r\n";
+        assert_eq!(
+            strip_deprecated_from_gradle(input, needle, &aliases),
+            "dependencies {\r\n    implementation(\"a:b\")\r\n}\r\n"
+        );
+        let untouched = "dependencies {\r\n    implementation(\"a:b\")\r\n}";
+        assert_eq!(
+            strip_deprecated_from_gradle(untouched, needle, &aliases),
+            untouched
+        );
     }
 
     #[test]

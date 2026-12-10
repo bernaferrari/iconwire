@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use walkdir::WalkDir;
 
 use crate::config::Config;
 use crate::core::compose_icons::{variant_for_receiver, SymbolImports};
@@ -102,10 +101,8 @@ impl Scanner {
                 });
         let mut usages = Vec::new();
 
-        for entry in WalkDir::new(&search_root)
-            .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
+        for entry in
+            crate::core::walk::project_entries(&search_root).filter(|e| e.file_type().is_file())
         {
             let path = entry.path();
             if !self.should_scan(path) {
@@ -152,11 +149,7 @@ impl Scanner {
         )?;
         let named_vector = Regex::new(r"\bimageVector\s*=\s*$")?;
         let mut usages = Vec::new();
-        for entry in WalkDir::new(&search_root)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_map(Result::ok)
-        {
+        for entry in crate::core::walk::project_entries(&search_root) {
             let path = entry.path();
             if !entry.file_type().is_file()
                 || !self.should_scan(path)
@@ -182,7 +175,9 @@ impl Scanner {
                 .filter_map(|line| import_parser.import(line))
                 .collect();
             for capture in reference.captures_iter(&searchable) {
-                let token = capture.get(0).expect("complete symbol match");
+                let Some(token) = capture.get(0) else {
+                    continue;
+                };
                 let Some(variant) = variant_for_receiver(&capture[2]) else {
                     continue;
                 };
@@ -331,12 +326,15 @@ impl Scanner {
 
         if !aliases.is_empty() {
             for (compose_name, match_text, offset) in self.aliased_matches(&searchable, &aliases) {
-                let alias = aliases.get(&compose_name).expect("alias exists");
+                let Some(alias) = aliases.get(&compose_name) else {
+                    continue;
+                };
                 let (match_text, offset) = if alias.property == compose_name {
                     (match_text, offset)
-                } else {
-                    let start = match_text.rfind(&compose_name).expect("matched alias");
+                } else if let Some(start) = match_text.rfind(&compose_name) {
                     (compose_name, offset + start)
+                } else {
+                    continue;
                 };
                 self.push_usage(
                     path,
@@ -528,13 +526,8 @@ impl Scanner {
         });
     }
 
+    /// Generated directories are pruned by [`crate::core::walk::project_entries`].
     fn should_scan(&self, path: &Path) -> bool {
-        if path.components().any(|c| {
-            let s = c.as_os_str().to_string_lossy();
-            s == "build" || s == ".gradle" || s == ".git" || s == "node_modules"
-        }) {
-            return false;
-        }
         path.extension()
             .and_then(|e| e.to_str())
             .map(|e| self.extensions.contains(e))
@@ -598,7 +591,7 @@ pub(crate) fn mask_kotlin_non_code(content: &str) -> String {
             }
             State::LineComment if bytes[index] == b'\n' => {
                 index += 1;
-                state = parents.pop().expect("nested lexical state");
+                state = parents.pop().unwrap_or(State::Code);
             }
             State::LineComment => {
                 output[index] = b' ';
@@ -615,7 +608,7 @@ pub(crate) fn mask_kotlin_non_code(content: &str) -> String {
                 output[index + 1] = b' ';
                 index += 2;
                 state = if depth == 1 {
-                    parents.pop().expect("block comment parent")
+                    parents.pop().unwrap_or(State::Code)
                 } else {
                     State::BlockComment(depth - 1)
                 };
@@ -629,7 +622,7 @@ pub(crate) fn mask_kotlin_non_code(content: &str) -> String {
             State::TripleString if starts(b"\"\"\"") => {
                 output[index..index + 3].fill(b' ');
                 index += 3;
-                state = parents.pop().expect("nested lexical state");
+                state = parents.pop().unwrap_or(State::Code);
             }
             State::String | State::TripleString if starts(b"${") => {
                 output[index..index + 2].fill(b' ');
@@ -644,7 +637,7 @@ pub(crate) fn mask_kotlin_non_code(content: &str) -> String {
             State::Template(0) if bytes[index] == b'}' => {
                 output[index] = b' ';
                 index += 1;
-                state = parents.pop().expect("template parent");
+                state = parents.pop().unwrap_or(State::Code);
             }
             State::Template(depth) if bytes[index] == b'}' => {
                 index += 1;
@@ -656,26 +649,29 @@ pub(crate) fn mask_kotlin_non_code(content: &str) -> String {
                 }
                 index += 1;
             }
+            // Single-line literals cannot span lines; recover at the newline so one
+            // unterminated quote does not hide every reference after it.
+            State::String | State::Char if bytes[index] == b'\n' => {
+                index += 1;
+                state = parents.pop().unwrap_or(State::Code);
+            }
             State::String | State::Char if bytes[index] == b'\\' => {
                 output[index] = b' ';
-                if index + 1 < bytes.len() {
-                    if bytes[index + 1] != b'\n' {
-                        output[index + 1] = b' ';
-                    }
-                    index += 2;
-                } else {
+                index += 1;
+                if bytes.get(index).is_some_and(|&next| next != b'\n') {
+                    output[index] = b' ';
                     index += 1;
                 }
             }
             State::String if bytes[index] == b'\"' => {
                 output[index] = b' ';
                 index += 1;
-                state = parents.pop().expect("nested lexical state");
+                state = parents.pop().unwrap_or(State::Code);
             }
             State::Char if bytes[index] == b'\'' => {
                 output[index] = b' ';
                 index += 1;
-                state = parents.pop().expect("nested lexical state");
+                state = parents.pop().unwrap_or(State::Code);
             }
             State::String | State::Char => {
                 if bytes[index] != b'\n' {
@@ -686,7 +682,16 @@ pub(crate) fn mask_kotlin_non_code(content: &str) -> String {
             State::Code | State::Template(_) => index += 1,
         }
     }
-    String::from_utf8(output).expect("mask preserves UTF-8 bytes")
+    // Masking only replaces whole literal/comment runs whose delimiters are ASCII, so the
+    // output stays valid UTF-8. Should that ever break, blank non-ASCII bytes instead of
+    // panicking: the length (and so every byte offset) is preserved either way.
+    String::from_utf8(output).unwrap_or_else(|error| {
+        error
+            .into_bytes()
+            .into_iter()
+            .map(|byte| if byte.is_ascii() { byte as char } else { ' ' })
+            .collect()
+    })
 }
 
 fn is_import_line(content: &str, offset: usize) -> bool {
@@ -709,13 +714,31 @@ fn package_style_to_compose(pkg_style: &str) -> String {
     }
 }
 
+/// 1-based line and UTF-16 column, matching editor and Flutter analyzer coordinates.
 fn find_line_col(content: &str, byte_offset: usize) -> (usize, usize) {
     let safe_offset = byte_offset.min(content.len());
     let before = &content[..safe_offset];
     let line = before.matches('\n').count() + 1;
     let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
-    let col = content[line_start..safe_offset].chars().count() + 1;
+    let col = content[line_start..safe_offset].encode_utf16().count() + 1;
     (line, col)
+}
+
+/// Byte offset within `line` of a 1-based UTF-16 `column`, or `None` when the column
+/// is past the end of the line or inside a surrogate pair.
+pub(crate) fn utf16_column_offset(line: &str, column: usize) -> Option<usize> {
+    let target = column.checked_sub(1)?;
+    let mut units = 0;
+    for (offset, ch) in line.char_indices() {
+        if units == target {
+            return Some(offset);
+        }
+        units += ch.len_utf16();
+        if units > target {
+            return None;
+        }
+    }
+    (units == target).then_some(line.len())
 }
 
 /// Filter usages by compose name (PascalCase) or symbol name (snake_case).
@@ -860,5 +883,157 @@ mod tests {
         let content = "import androidx.compose.material.icons.Icons\nIcon(Icons.Filled.Home, null); Icon(Icons.Filled.Home, null)";
         let usages = scanner.scan_file(Path::new("Screen.kt"), content, &Config::default());
         assert_eq!(usages.len(), 2);
+    }
+}
+
+/// Property tests: the scanner is a lexer plus regexes, so check its invariants against
+/// generated sources instead of only hand-picked examples.
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    const HEADER: &str = "import androidx.compose.material.icons.Icons\n";
+
+    /// Lexically hostile text: quotes, escapes, comment and template delimiters, non-ASCII.
+    fn hostile_source() -> impl Strategy<Value = String> {
+        prop::collection::vec(
+            prop_oneof![
+                Just("\"".to_owned()),
+                Just("\"\"\"".to_owned()),
+                Just("'".to_owned()),
+                Just("\\".to_owned()),
+                Just("//".to_owned()),
+                Just("/*".to_owned()),
+                Just("*/".to_owned()),
+                Just("${".to_owned()),
+                Just("{".to_owned()),
+                Just("}".to_owned()),
+                Just("\n".to_owned()),
+                Just("é".to_owned()),
+                Just("🙂".to_owned()),
+                Just("Icons.Filled.Home".to_owned()),
+                Just(HEADER.to_owned()),
+                "[a-zA-Z0-9 .,()=:]{0,8}",
+            ],
+            0..40,
+        )
+        .prop_map(|parts| parts.concat())
+    }
+
+    /// Well-formed code that never mentions an icon itself.
+    fn benign_code() -> impl Strategy<Value = String> {
+        prop::collection::vec(
+            prop_oneof![
+                Just("val a = 1\n".to_owned()),
+                Just("// Icons are nice\n".to_owned()),
+                Just("/* nested /* comment */ */\n".to_owned()),
+                Just("val s = \"quote \\\" and ${1 + 2}\"\n".to_owned()),
+                Just("val raw = \"\"\"multi\nline ${listOf(1)}\"\"\"\n".to_owned()),
+                Just("val c = '\\''\n".to_owned()),
+                Just("fun f(x: Int) = x\n".to_owned()),
+                Just("val ünïcode = \"日本\"\n".to_owned()),
+            ],
+            0..8,
+        )
+        .prop_map(|parts| parts.concat())
+    }
+
+    fn reference() -> impl Strategy<Value = String> {
+        (
+            prop::sample::select(vec!["Filled", "Outlined", "Rounded", "Sharp", "TwoTone"]),
+            prop::sample::select(vec!["Home", "Search", "Settings", "Favorite"]),
+        )
+            .prop_map(|(style, name)| format!("Icons.{style}.{name}"))
+    }
+
+    fn offset_of(content: &str, line: usize, column: usize) -> usize {
+        let line_start: usize = content
+            .split_inclusive('\n')
+            .take(line - 1)
+            .map(str::len)
+            .sum();
+        let line = content[line_start..].split('\n').next().unwrap();
+        line_start + utf16_column_offset(line, column).unwrap()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(512))]
+
+        #[test]
+        fn mask_preserves_length_and_line_structure(source in hostile_source()) {
+            let masked = mask_kotlin_non_code(&source);
+            prop_assert_eq!(masked.len(), source.len());
+            for (original, masked) in source.bytes().zip(masked.bytes()) {
+                prop_assert_eq!(original == b'\n', masked == b'\n');
+            }
+        }
+
+        #[test]
+        fn scanner_never_panics_and_reports_real_locations(source in hostile_source()) {
+            let scanner = Scanner::new().unwrap();
+            for usage in scanner.scan_content(&source, &Config::default()) {
+                let offset = offset_of(&source, usage.line, usage.column);
+                prop_assert!(source[offset..].starts_with(&usage.match_text));
+            }
+        }
+
+        #[test]
+        fn references_in_comments_and_literals_are_ignored(
+            before in benign_code(),
+            after in benign_code(),
+            icon in reference(),
+            wrapper in prop::sample::select(vec![
+                "// {}\n", "/* {} */\n", "val s = \"{}\"\n",
+                "val s = \"\"\"\n{}\n\"\"\"\n", "/* /* {} */ */\n",
+            ]),
+        ) {
+            let source = format!("{HEADER}{before}{}{after}", wrapper.replace("{}", &icon));
+            let usages = Scanner::new().unwrap().scan_content(&source, &Config::default());
+            prop_assert!(usages.is_empty(), "matched {:?} in {source}", usages);
+        }
+
+        #[test]
+        fn references_in_code_are_found_exactly_once(
+            before in benign_code(),
+            after in benign_code(),
+            icon in reference(),
+            wrapper in prop::sample::select(vec![
+                "Icon({}, contentDescription = null)\n",
+                "Icon(\n    {},\n    null,\n)\n",
+                "val s = \"${{{}.name}}\"\n",
+                "val v = if (x) {} else null\n",
+            ]),
+        ) {
+            let source = format!("{HEADER}{before}{}{after}", wrapper.replace("{}", &icon));
+            let usages = Scanner::new().unwrap().scan_content(&source, &Config::default());
+            prop_assert_eq!(usages.len(), 1, "in {}", source);
+            let offset = offset_of(&source, usages[0].line, usages[0].column);
+            prop_assert!(source[offset..].starts_with(&icon));
+        }
+    }
+
+    #[test]
+    fn columns_count_utf16_code_units_like_editors() {
+        let source = format!("{HEADER}val s = \"🎉é\"; val i = Icons.Filled.Home");
+        let usages = Scanner::new()
+            .unwrap()
+            .scan_content(&source, &Config::default());
+        // 🎉 is two UTF-16 units and é is one, so the reference starts at UTF-16 column 24.
+        assert_eq!(usages[0].column, 24);
+        assert_eq!(utf16_column_offset("a🎉b", 2), Some(1));
+        assert_eq!(utf16_column_offset("a🎉b", 3), None);
+        assert_eq!(utf16_column_offset("a🎉b", 4), Some(5));
+        assert_eq!(utf16_column_offset("a🎉b", 5), Some(6));
+        assert_eq!(utf16_column_offset("a🎉b", 6), None);
+    }
+
+    #[test]
+    fn an_unterminated_string_does_not_hide_later_references() {
+        let source = format!("val s = \"oops\n{HEADER}val i = Icons.Filled.Home");
+        let usages = Scanner::new()
+            .unwrap()
+            .scan_content(&source, &Config::default());
+        assert_eq!(usages.len(), 1);
     }
 }

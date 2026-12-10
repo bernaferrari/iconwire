@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::core::fetcher::build_symbol_index;
-use crate::core::symbols::{SymbolIndex, USER_AGENT};
+use crate::core::symbols::SymbolIndex;
 
 pub fn run(refresh: bool, output: Option<PathBuf>) -> Result<()> {
     let cache_path = SymbolIndex::cache_path()?;
@@ -12,9 +12,7 @@ pub fn run(refresh: bool, output: Option<PathBuf>) -> Result<()> {
     if !refresh && cache_path.exists() {
         let content = fs::read_to_string(&cache_path)?;
         let index: SymbolIndex = serde_json::from_str(&content)?;
-        let client = reqwest::blocking::Client::builder()
-            .user_agent(USER_AGENT)
-            .build()?;
+        let client = crate::core::network::client()?;
         crate::core::font::ensure_all_fonts_cached(&client, false)?;
         println!(
             "{} {} icons from cached font codepoints",
@@ -35,18 +33,13 @@ pub fn run(refresh: bool, output: Option<PathBuf>) -> Result<()> {
             .bold()
     );
 
-    let client = reqwest::blocking::Client::builder()
-        .user_agent(USER_AGENT)
-        .build()?;
+    let client = crate::core::network::client()?;
 
     let index = build_symbol_index(&client, true)?;
     crate::core::font::ensure_all_fonts_cached(&client, true)?;
 
-    if let Some(parent) = cache_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let json = serde_json::to_string_pretty(&index)?;
-    fs::write(&cache_path, &json)?;
+    crate::core::network::write_atomic(&cache_path, &json)?;
 
     println!(
         "{} {} icons indexed from 1 codepoints file → {}",
