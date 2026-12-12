@@ -48,3 +48,11 @@ tasks {
         useJUnitPlatform()
     }
 }
+
+// Release builds receive the matching CLI artifacts from the same workflow.
+tasks.prepareSandbox {
+    from(layout.projectDirectory.dir("bin")) {
+        into("${rootProject.name}/bin")
+        filePermissions { unix("755") }
+    }
+}

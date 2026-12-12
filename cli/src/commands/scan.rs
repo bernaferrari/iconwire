@@ -19,6 +19,7 @@ pub fn run(
 
     let scanner = Scanner::new()?;
     let report = scanner.scan(&project, &config)?;
+    report.print_warnings();
 
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);

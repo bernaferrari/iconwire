@@ -122,7 +122,7 @@ pub fn run(
 
     for (path, updated) in &source_changes {
         if !dry_run {
-            fs::write(path, updated)?;
+            crate::core::files::write_project_file(path, updated)?;
         }
         println!(
             "  {} {}",
@@ -169,7 +169,7 @@ pub fn run(
         for path in super::cleanup::unreferenced_drawables(&project, old_drawables, &projected)? {
             if path.is_file() {
                 if !dry_run {
-                    fs::remove_file(&path)
+                    crate::core::files::remove_project_file(&path)
                         .with_context(|| format!("Failed to delete {}", path.display()))?;
                 }
                 println!("  {} {}", "−".yellow(), path.display());
@@ -369,7 +369,7 @@ pub(super) fn update_config_mode(project: &Path, mode: OutputMode, dry_run: bool
     document["output_mode"] = toml_edit::Item::Value(value);
     let updated = document.to_string();
     if !dry_run && updated != content {
-        fs::write(path, updated)?;
+        crate::core::files::write_project_file(&path, updated)?;
     }
     Ok(())
 }

@@ -1,5 +1,4 @@
 import * as crypto from "crypto";
-import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { IconWireCli } from "./cli";
@@ -30,6 +29,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     private readonly extensionUri: vscode.Uri,
     private readonly getCli: () => IconWireCli | undefined,
     private readonly catalogCli = getCli,
+    private readonly storage?: vscode.Memento,
   ) {}
 
   resolveWebviewView(
@@ -140,13 +140,24 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       this.post({
         type: "status",
         kind: "error",
-        message: "No symbol index found yet.",
+        message: "Catalog unavailable. Run iconwire doctor and refresh after caching the fonts online.",
       });
     }
   }
 
   private async handleMessage(message: WebviewMessage): Promise<void> {
     switch (message.type) {
+      case "favorite": {
+        const name = this.lastSelection?.name;
+        if (!name || !this.storage) return;
+        const favorites = new Set(this.storage.get<string[]>("favorites", []));
+        if (favorites.has(name)) favorites.delete(name);
+        else favorites.add(name);
+        await this.storage.update("favorites", [...favorites]);
+        this.updateResults();
+        if (this.lastSelection) this.postPreview(this.lastSelection);
+        break;
+      }
       case "ready":
         await this.bootstrap();
         break;
@@ -162,10 +173,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         this.state.filled = Boolean(message.filled);
         const size = Number(message.size);
         this.state.size = Number.isFinite(size) ? Math.max(20, Math.min(48, size)) : 24;
-        if (this.lastSelection) {
-          this.postPreview(this.lastSelection);
-        }
-        this.updateResults();
+        if (this.lastSelection) this.postPreview(this.lastSelection);
         break;
       case "select":
         this.lastSelection = this.visibleIcons.find((e) => e.name === message.name);
@@ -224,13 +232,26 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     this.post({ type: "status", kind: "count", message });
   }
 
+  private savedNames() {
+    return [...new Set([...(this.storage?.get<string[]>("favorites", []) ?? []),
+      ...(this.storage?.get<string[]>("recent", []) ?? [])])];
+  }
+
+  private remember(name: string) {
+    const recent = this.storage?.get<string[]>("recent", []) ?? [];
+    void this.storage?.update("recent", [name, ...recent.filter(item => item !== name)].slice(0, 12));
+  }
+
   private filteredIcons(): SymbolEntry[] {
     const query = this.state.query.trim().toLowerCase();
     if (!query) {
-      const popular = new Set(popularIcons());
+      const saved = this.savedNames();
+      const byName = new Map(this.index.map(icon => [icon.name, icon]));
+      const ordered = [...new Set([...saved, ...popularIcons()])];
+      const pinned = new Set(ordered);
       return [
-        ...this.index.filter((icon) => popular.has(icon.name)),
-        ...this.index.filter((icon) => !popular.has(icon.name)),
+        ...ordered.flatMap(name => byName.get(name) ?? []),
+        ...this.index.filter(icon => !pinned.has(icon.name)),
       ];
     }
     return rankIcons(this.index, query);
@@ -246,6 +267,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       : insertCode(entry.name, this.state.style, this.state.filled, this.state.size, this.config);
     const preview = {
       type: "preview",
+      favorite: this.storage?.get<string[]>("favorites", []).includes(entry.name),
       checking: target === "kotlin",
       name: entry.name,
       codepoint: entry.codepoint,
@@ -264,19 +286,23 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         this.post({ ...preview, checking: false, target: undefined, hint: "Open a Kotlin file in a workspace folder." });
       } else {
         void this.kotlinSymbol(cli, entry, { ...this.state }).then((symbol) => {
-          if (current()) this.post({ ...preview, checking: false, code: symbol.code, needsImport: !symbol.exists });
+          if (current()) this.post({ ...preview, checking: false, code: symbol.code, needsImport: !symbol.exists, destination: symbol.destination, backend: symbol.backend });
         }, (error: unknown) => {
           if (current()) this.post({ ...preview, checking: false, target: undefined,
             hint: error instanceof Error ? error.message : "Could not read the active project." });
         });
       }
     }
-    if (root) {
+    if (target === "flutter" && root) {
       void describeFlutterSymbol(root, entry.name, this.state).then((description) => {
         if (revision === this.previewRevision && this.lastSelection?.name === entry.name) {
-          this.post({ ...preview, code: description });
+          this.post({ ...preview, ...description });
         }
-      }, () => undefined);
+      }, () => {
+        if (revision === this.previewRevision && this.lastSelection?.name === entry.name) {
+          this.post({ ...preview, hint: "Could not read the Flutter project. Run iconwire doctor.", target: undefined });
+        }
+      });
     }
   }
 
@@ -287,17 +313,20 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   private postIcons(icons: SymbolEntry[]): void {
     const query = this.state.query.trim();
     const popular = this.state.query.trim() ? new Set<string>() : new Set(popularIcons());
-    let popularCount = 0;
+    const saved = new Set(query ? [] : this.savedNames());
+    const savedCount = icons.filter(icon => saved.has(icon.name)).length;
+    let popularCount = savedCount;
     while (popularCount < icons.length && popular.has(icons[popularCount].name)) popularCount++;
     this.post({
       type: "icons",
       popularCount,
+      savedCount,
       total: this.index.length,
       icons: icons.map((icon) => ({
         name: icon.name,
         codepoint: icon.codepoint,
         glyph: codepointToChar(icon.codepoint),
-        displayName: icon.name.replace(/_/g, " "),
+        displayName: icon.name.replace(/_/g, " ").replace(/^./, first => first.toUpperCase()),
         ...(query ? { matches: matchRanges(icon.name, query) } : {}),
       })),
     });
@@ -308,17 +337,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   }
 
   private async kotlinSymbol(cli: IconWireCli, entry: SymbolEntry, variant: BrowserState) {
-    const project = await cli.composeProject();
-    const code = insertCode(entry.name, variant.style, variant.filled, variant.size, project.resolved_config);
-    // Each generated icon lives in its own file, named after its property
-    // (font mode calls the `…Icon` composable declared in that file).
-    const member = /^(\w+)/.exec(code)?.[1];
-    const resource = /R\.drawable\.(\w+)/.exec(code)?.[1];
-    const exists = resource
-      ? !!(project.drawable_dir && fs.existsSync(path.join(project.drawable_dir, resource + ".xml")))
-      : !!member && fs.existsSync(path.join(project.icons_dir, (code.includes("(") ? member.replace(/Icon$/, "") : member) + ".kt"));
-    const pkg = project.icons_package;
-    return { code, exists, importLine: member && !resource && pkg ? `import ${pkg}.${member}` : undefined };
+    return cli.resolveSymbol(entry.name, variant.style, variant.filled, variant.size);
   }
 
   private async insertAtCursor(): Promise<void> {
@@ -332,6 +351,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         return;
       }
       const code = await insertFlutterSymbol(editor, root, entry.name, { ...this.state });
+      if (code) this.remember(entry.name);
       if (code) this.post({ type: "status", kind: "toast", message: `Inserted ${code}` });
       return;
     }
@@ -397,6 +417,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         }
       });
       if (!success) throw new Error("Unable to insert the icon into the editor.");
+      this.remember(entry.name);
       this.post({ type: "status", kind: "toast", message: `Inserted ${symbol.code}` });
       this.updateEditorPreview();
     } catch (error) {
@@ -434,25 +455,28 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   <header class="toolbar">
     <div class="search">
       <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.25"/><path d="m10 10 4 4"/></svg>
-      <input id="search" aria-label="Search symbols" type="search" placeholder="Search symbols" spellcheck="false" autocomplete="off" />
+      <input id="search" aria-label="Search symbols" type="search" placeholder="Search symbols…" spellcheck="false" autocomplete="off" />
       <button id="clear" class="icon-button" type="button" aria-label="Clear search" title="Clear search" hidden>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 8.7 3.65 3.65.7-.7L8.7 8l3.65-3.65-.7-.7L8 7.3 4.35 3.65l-.7.7L7.3 8l-3.65 3.65.7.7L8 8.7Z"/></svg>
       </button>
     </div>
     <div class="controls">
-      <div id="style" class="segmented" role="radiogroup" aria-label="Symbol style">
-        <button type="button" role="radio" data-value="outlined" aria-checked="true">Outlined</button>
-        <button type="button" role="radio" data-value="rounded" aria-checked="false">Rounded</button>
-        <button type="button" role="radio" data-value="sharp" aria-checked="false">Sharp</button>
-      </div>
-      <button id="filled" class="chip" type="button" aria-pressed="false" title="Use the filled variant">
+      <label class="chip select-chip style-chip">
+        <span id="styleValue" aria-hidden="true">Outlined</span>
+        <select id="style" aria-label="Symbol style">
+          <option value="outlined">Outlined</option>
+          <option value="rounded">Rounded</option>
+          <option value="sharp">Sharp</option>
+        </select>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </label>
+      <button id="filled" aria-label="Fill" class="chip" type="button" aria-pressed="false" title="Use the filled variant">
         <svg class="fill-off" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0Z"/></svg>
         <svg class="fill-on" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/></svg>
-        Fill
+        <span>Fill</span>
       </button>
       <label class="chip select-chip" title="Optical size: tunes stroke weight and detail for the size it will be shown at">
-        <span>Optical size</span>
-        <span id="sizeValue" class="chip-value" aria-hidden="true">24dp</span>
+        <span id="sizeValue" class="chip-value" aria-hidden="true">24 dp</span>
         <select id="size" aria-label="Optical size">
           <option value="20">20dp</option>
           <option value="24">24dp</option>
@@ -465,14 +489,14 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         </select>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.7 3.65 6.35l.7-.7L8 9.29l3.65-3.64.7.7L8 10.71Z"/></svg>
       </label>
-      <div id="view" class="segmented view-switch" role="radiogroup" aria-label="Layout">
-        <button type="button" role="radio" data-names="true" aria-checked="true" aria-label="Icons with names" title="Icons with names">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h4v4H2V2Zm1 1v2h2V3H3Zm7-1h4v4h-4V2Zm1 1v2h2V3h-2ZM2 7.5h4v1H2v-1Zm8 0h4v1h-4v-1ZM2 10h4v4H2v-4Zm1 1v2h2v-2H3Zm7-1h4v4h-4v-4Zm1 1v2h2v-2h-2Z"/></svg>
-        </button>
-        <button type="button" role="radio" data-names="false" aria-checked="false" aria-label="Icons only" title="Icons only">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h3v3H2V2Zm4.5 0h3v3h-3V2ZM11 2h3v3h-3V2ZM2 6.5h3v3H2v-3Zm4.5 0h3v3h-3v-3Zm4.5 0h3v3h-3v-3ZM2 11h3v3H2v-3Zm4.5 0h3v3h-3v-3Zm4.5 0h3v3h-3v-3Z"/></svg>
-        </button>
-      </div>
+      <button type="button" id="view" class="icon-button" aria-label="Show icon names" aria-pressed="true" title="Hide icon names">
+        <svg viewBox="0 0 18 18" aria-hidden="true" fill="none">
+          <g stroke="currentColor" fill="none" stroke-width="1.4" stroke-linecap="round">
+            <rect x="2" y="2" width="5" height="5" rx="1"/><rect x="11" y="2" width="5" height="5" rx="1"/>
+            <rect x="2" y="11" width="5" height="5" rx="1"/><rect x="11" y="11" width="5" height="5" rx="1"/>
+          </g>
+        </svg>
+      </button>
     </div>
   </header>
   <div class="results-pane">
@@ -487,24 +511,24 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       <button id="emptyAction" class="button secondary" type="button" hidden>Refresh symbol index</button>
     </div>
   </main>
-  <input id="catalogScroll" class="catalog-scroll" type="range" min="0" value="0"
-    aria-label="Scroll symbols" aria-controls="results" hidden />
   </div>
   <footer id="detail" class="detail" hidden>
     <div class="detail-head">
       <div id="glyph" class="detail-glyph g" aria-hidden="true"></div>
       <div class="detail-text">
         <h2 id="name"></h2>
-        <p id="meta"></p>
+        <div class="snippet">
+          <code id="code"></code>
+          <button id="copy" class="icon-button" type="button" aria-label="Copy code" title="Copy code">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4V2.5A1.5 1.5 0 0 1 5.5 1h7A1.5 1.5 0 0 1 14 2.5v7a1.5 1.5 0 0 1-1.5 1.5H11v1.5A1.5 1.5 0 0 1 9.5 14h-7A1.5 1.5 0 0 1 1 12.5v-7A1.5 1.5 0 0 1 2.5 4H4Zm1 0h4.5A1.5 1.5 0 0 1 11 5.5V10h1.5a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.5-.5h-7a.5.5 0 0 0-.5.5V4ZM2.5 5a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.5-.5h-7Z"/></svg>
+          </button>
+        </div>
       </div>
+      <button id="favorite" class="icon-button" type="button" aria-pressed="false" aria-label="Favorite" title="Add to favorites">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.1 12.44 7l5.43.8-3.93 3.84.93 5.42L10 14.5l-4.87 2.56.93-5.42L2.13 7.8 7.56 7Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </button>
       <button id="deselect" class="icon-button" type="button" aria-label="Close details" title="Close (Esc)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 8.7 3.65 3.65.7-.7L8.7 8l3.65-3.65-.7-.7L8 7.3 4.35 3.65l-.7.7L7.3 8l-3.65 3.65.7.7L8 8.7Z"/></svg>
-      </button>
-    </div>
-    <div class="snippet">
-      <code id="code"></code>
-      <button id="copy" class="icon-button" type="button" aria-label="Copy code" title="Copy code">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4V2.5A1.5 1.5 0 0 1 5.5 1h7A1.5 1.5 0 0 1 14 2.5v7a1.5 1.5 0 0 1-1.5 1.5H11v1.5A1.5 1.5 0 0 1 9.5 14h-7A1.5 1.5 0 0 1 1 12.5v-7A1.5 1.5 0 0 1 2.5 4H4Zm1 0h4.5A1.5 1.5 0 0 1 11 5.5V10h1.5a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.5-.5h-7a.5.5 0 0 0-.5.5V4ZM2.5 5a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.5-.5h-7Z"/></svg>
       </button>
     </div>
     <div class="actions" hidden>

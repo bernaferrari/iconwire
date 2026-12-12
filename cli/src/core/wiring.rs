@@ -27,7 +27,7 @@ struct Edit {
     after: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct OccurrenceChange {
     pub line: usize,
     pub old_text: String,
@@ -311,7 +311,7 @@ impl WiringEngine {
         };
 
         if !dry_run {
-            fs::write(path, &change.new_content)
+            crate::core::files::write_project_file(path, &change.new_content)
                 .with_context(|| format!("Failed to write {}", path.display()))?;
         }
 
@@ -430,6 +430,29 @@ Icon(imageVector = Icons.Filled.Home, contentDescription = "Home")"#;
         assert!(output.contains(r#"Icon(imageVector = Home, contentDescription = "Home")"#));
         assert!(!output.contains("Home("));
         assert!(output.contains("import com.example.ui.icons.Home\n"));
+    }
+
+    #[test]
+    fn star_imported_icons_get_an_explicit_generated_import() {
+        let input = "package app\n\nimport androidx.compose.material.icons.outlined.*\n\nval a = Icon(Settings, null)\n";
+        let usages = Scanner::new()
+            .unwrap()
+            .with_known_symbols(["settings".to_string()])
+            .scan_content(input, &Config::default());
+        let engine = WiringEngine::from_usages(
+            &usages,
+            true,
+            OutputMode::Vector,
+            true,
+            &HashMap::new(),
+            Some("com.example.ui.icons".to_string()),
+        );
+        let (output, _) = engine.preview_content(input, None).unwrap();
+        // The explicit import outranks the star import, which may still serve other names.
+        assert_eq!(
+            output,
+            "package app\n\nimport androidx.compose.material.icons.outlined.*\nimport com.example.ui.icons.OutlinedSettings\n\nval a = Icon(OutlinedSettings, null)\n"
+        );
     }
 
     #[test]

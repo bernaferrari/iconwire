@@ -7,7 +7,9 @@
   --subtle: color-mix(in srgb, var(--fg) 7%, transparent);
   --subtle-strong: color-mix(in srgb, var(--fg) 12%, transparent);
   --focus: var(--vscode-focusBorder);
-  --radius: 6px;
+  --radius: 7px;
+  --line: color-mix(in srgb, var(--fg) 12%, transparent);
+  --accent: var(--vscode-textLink-foreground, var(--focus));
   --panel-inset: 12px;
   --tile: 44px;
   --glyph-family: 'MaterialSymbolsOutlined';
@@ -22,6 +24,7 @@
 * { box-sizing: border-box; }
 
 body {
+  -webkit-font-smoothing: antialiased;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
@@ -82,8 +85,9 @@ button { font: inherit; color: inherit; }
 
 .toolbar {
   display: grid;
-  gap: 8px;
+  gap: 7px;
   padding: 10px var(--panel-inset) 8px;
+  border-bottom: 1px solid var(--line);
 }
 
 .search {
@@ -108,11 +112,11 @@ button { font: inherit; color: inherit; }
 
 #search {
   width: 100%;
-  height: 28px;
-  padding: 0 28px 0 30px;
-  border: 1px solid var(--vscode-input-border, transparent);
-  border-radius: 4px;
-  background: var(--vscode-input-background);
+  height: 34px;
+  padding: 0 32px;
+  border: 1px solid var(--vscode-input-border, var(--line));
+  border-radius: var(--radius);
+  background: var(--vscode-input-background, var(--subtle));
   color: var(--vscode-input-foreground);
   font: inherit;
 }
@@ -126,8 +130,8 @@ button { font: inherit; color: inherit; }
 .icon-button {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -141,78 +145,46 @@ button { font: inherit; color: inherit; }
 
 .controls {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   align-items: center;
-}
-
-.segmented {
-  display: flex;
-  flex: 1 1 100%;
+  margin: 0 -4px;
+  gap: 4px;
   min-width: 0;
-  padding: 2px;
-  border-radius: var(--radius);
-  background: var(--subtle);
-}
-
-.segmented button {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 22px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.segmented button:hover { color: var(--fg); }
-
-.segmented button[aria-checked="true"] {
-  background: var(--vscode-inputOption-activeBackground, var(--subtle-strong));
-  border-color: var(--vscode-inputOption-activeBorder, transparent);
-  color: var(--vscode-inputOption-activeForeground, var(--fg));
 }
 
 .chip {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: var(--subtle);
-  color: var(--muted);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.chip:hover { color: var(--fg); background: var(--subtle-strong); }
-
+.chip:hover { background: var(--subtle); }
 .chip[aria-pressed="true"] {
-  background: var(--vscode-inputOption-activeBackground, var(--subtle-strong));
-  border-color: var(--vscode-inputOption-activeBorder, transparent);
-  color: var(--vscode-inputOption-activeForeground, var(--fg));
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
-
-.view-switch { flex: none; margin-left: auto; }
-.view-switch button { display: grid; place-items: center; flex: none; width: 26px; padding: 0; }
+#filled svg { width: 15px; height: 15px; }
+#view { margin-left: auto; color: var(--muted); }
+#view[aria-pressed="true"] { color: var(--fg); background: var(--subtle); }
+#view svg { width: 15px; height: 15px; }
 
 .chip .fill-on { display: none; }
 .chip[aria-pressed="true"] .fill-on { display: block; }
 .chip[aria-pressed="true"] .fill-off { display: none; }
 
 /* The native select is stretched invisibly over the whole chip, so any part of it opens the menu. */
-.select-chip { gap: 6px; padding: 0 24px 0 8px; }
+.select-chip { padding: 0 22px 0 6px; }
+.select-chip svg { color: var(--muted); }
 .chip-value { color: var(--fg); font-variant-numeric: tabular-nums; }
 
 .select-chip select {
@@ -242,42 +214,23 @@ button { font: inherit; color: inherit; }
 .results {
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: none;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
 }
 
-/* Chromium < 121 (VS Code 1.85) ignores scrollbar-width; the custom catalog scrollbar replaces it. */
-.results::-webkit-scrollbar { display: none; }
-
-.catalog-scroll {
-  position: absolute;
-  inset: 0 2px 0 auto;
-  width: 10px;
-  height: 100%;
-  margin: 0;
-  appearance: none;
+.results::-webkit-scrollbar { width: 6px; }
+.results::-webkit-scrollbar-thumb {
   background: transparent;
-  writing-mode: vertical-lr;
-  direction: ltr;
-}
-
-.catalog-scroll::-webkit-slider-thumb {
-  appearance: none;
-  width: 8px;
-  height: var(--thumb-height, 24px);
   border-radius: 4px;
-  background: var(--vscode-scrollbarSlider-background);
 }
-
-.catalog-scroll:hover::-webkit-slider-thumb {
-  background: var(--vscode-scrollbarSlider-hoverBackground);
+.results:hover::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-background, var(--subtle-strong));
 }
-
-.catalog-scroll:active::-webkit-slider-thumb {
-  background: var(--vscode-scrollbarSlider-activeBackground);
-}
+.results::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
 
 .summary {
-  padding: 4px var(--panel-inset) 6px;
+  padding: 12px var(--panel-inset) 6px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   font-size: 11px;
 }
@@ -287,8 +240,8 @@ button { font: inherit; color: inherit; }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
-  gap: 2px;
-  padding: 0 8px 12px;
+  gap: 4px;
+  padding: 0 4px 12px 10px;
 }
 
 .section {
@@ -296,16 +249,14 @@ button { font: inherit; color: inherit; }
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 10px calc(var(--panel-inset) - 8px) 6px;
-  color: var(--muted);
-  font-size: 11px;
+  padding: 16px 3px 6px;
+  color: var(--fg);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
-.section:first-child { padding-top: 2px; }
-.section span { font-weight: normal; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.section:first-child { padding-top: 12px; }
+.section span { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .card {
   display: grid;
@@ -327,20 +278,20 @@ button { font: inherit; color: inherit; }
 
 /* ---------- Named tiles ---------- */
 
-body.names { --tile: 76px; }
+body.names { --tile: 70px; }
 
 body.names .card {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 7px;
   aspect-ratio: auto;
-  padding: 12px 4px 8px;
-  contain-intrinsic-size: auto 86px;
+  padding: 11px 3px 5px;
+  contain-intrinsic-size: auto 79px;
 }
 
-body.names .card .g { font-size: 28px; }
+body.names .card .g { font-size: 26px; }
 
 .card-name {
   display: -webkit-box;
@@ -350,7 +301,7 @@ body.names .card .g { font-size: 28px; }
   height: 28px;
   overflow: hidden;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 14px;
   text-align: center;
   overflow-wrap: break-word;
@@ -376,9 +327,9 @@ body.names .card .g { font-size: 28px; }
 .card .g { transition: transform 100ms ease; }
 
 .card.selected {
-  background: var(--vscode-list-activeSelectionBackground, var(--subtle-strong));
-  color: var(--vscode-list-activeSelectionForeground, var(--fg));
-  border-color: var(--focus);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .card:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
@@ -409,11 +360,13 @@ body.names .card .g { font-size: 28px; }
 
 .detail {
   display: grid;
-  gap: 10px;
-  padding: var(--panel-inset);
-  border-top: 1px solid var(--border);
+  gap: 12px;
+  min-width: 0;
+  max-height: 55vh;
+  overflow-y: auto;
+  padding: 12px var(--panel-inset);
+  border-top: 1px solid var(--line);
   background: var(--bg);
-  box-shadow: 0 -6px 16px -10px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.35));
   animation: sheet-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -423,26 +376,26 @@ body.names .card .g { font-size: 28px; }
 
 .detail-head {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 8px;
   align-items: center;
 }
 
 .detail-glyph {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
+  width: 52px;
+  height: 52px;
+  border-radius: 9px;
   background: var(--subtle);
-  font-size: 32px;
+  font-size: 36px;
 }
 
 .detail-text { min-width: 0; }
 
 .detail h2 {
-  margin: 0 0 2px;
-  font-size: 13px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 600;
   text-transform: capitalize;
   overflow: hidden;
@@ -452,21 +405,16 @@ body.names .card .g { font-size: 28px; }
 
 .detail p { margin: 0; }
 
-#meta {
-  color: var(--muted);
-  font-family: var(--vscode-editor-font-family);
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.detail-head .icon-button { align-self: start; color: var(--muted); }
-
+.detail-head .icon-button { color: var(--muted); }
+.detail-head { column-gap: 4px; }
+.detail-glyph { margin-right: 6px; }
+#favorite svg { fill: none; width: 18px; height: 18px; }
+#favorite[aria-pressed="true"] svg { fill: currentColor; }
+#favorite[aria-pressed="true"] { color: var(--vscode-charts-yellow, var(--accent)); }
 .snippet {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -480,19 +428,20 @@ body.names .card .g { font-size: 28px; }
   background: transparent;
   font-family: var(--vscode-editor-font-family);
   font-size: 12px;
-  color: var(--vscode-textPreformat-foreground, var(--fg));
+  color: var(--muted);
 }
 
-.snippet .icon-button { flex: none; }
+.snippet .icon-button { flex: none; width: 24px; height: 24px; }
+.snippet svg { width: 14px; height: 14px; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .actions .button { flex: 1 1 120px; }
 
 .button {
-  height: 28px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 10px;
   border: 1px solid var(--vscode-button-border, transparent);
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
@@ -545,4 +494,20 @@ body.names .card .g { font-size: 28px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }
+}
+
+@media (max-width: 280px) {
+  .controls { gap: 0; }
+  .detail-head { column-gap: 0; }
+  .detail-glyph { width: 44px; height: 44px; margin-right: 8px; font-size: 30px; }
+  .actions .button { flex: 1 1 auto; font-size: 12px; }
+}
+@media (max-width: 232px) {
+  #filled span { display: none; }
+  .controls { flex-wrap: wrap; }
+  .detail-glyph { display: none; }
+  .detail-head { grid-template-columns: minmax(0, 1fr) auto auto; }
+}
+@media (forced-colors: active) {
+  .card.selected, .chip[aria-pressed="true"], #view[aria-pressed="true"] { border: 1px solid Highlight; }
 }

@@ -26,8 +26,13 @@ class CliService(private val project: Project) {
             project.getService(CliService::class.java)
     }
 
-    fun cliPath(): String =
-        CliPathResolver.resolve(IconWireSettings.getInstance().cliPath, project.basePath)
+    fun cliPath(): String {
+        val configured = IconWireSettings.getInstance().cliPath
+        val plugin = com.intellij.ide.plugins.PluginManagerCore.getPlugin(
+            com.intellij.openapi.extensions.PluginId.getId("com.iconwire.plugin"),
+        )
+        return CliPathResolver.resolve(configured, project.basePath, plugin?.pluginPath?.resolve("bin")?.toFile())
+    }
 
     fun testCli(): CliResult {
         val future = runAsync("--version")
@@ -46,6 +51,9 @@ class CliService(private val project: Project) {
                 .withWorkDirectory(project.basePath ?: ".")
                 .withCharset(Charsets.UTF_8)
 
+            if (args.firstOrNull() == "glyphs") {
+                cmd.withEnvironment("ICONWIRE_CACHE_DIR", SymbolFontService.getInstance().cacheDir().parent)
+            }
             val handler = OSProcessHandler(cmd)
             handler.addProcessListener(object : ProcessAdapter() {
                 override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
@@ -98,7 +106,10 @@ class CliService(private val project: Project) {
     fun import(iconName: String, style: String, filled: Boolean, size: Int): CompletableFuture<CliResult> {
         val generateIconFiles = ProjectService.getInstance(project)
             .shouldGenerateIconFiles(IconWireSettings.getInstance().generateIconFiles)
-        return run(CliArgs.import(root, iconName, style, filled, size, generateIconFiles))
+        val args = CliArgs.import(root, iconName, style, filled, size, generateIconFiles)
+        return run(args.map { if (it == "--auto-yes") "--dry-run" else it }).thenCompose { preview ->
+            if (preview.success) run(args) else CompletableFuture.completedFuture(preview)
+        }
     }
 
     fun migrate(

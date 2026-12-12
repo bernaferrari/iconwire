@@ -33,7 +33,6 @@
         <applicationService serviceImplementation="com.iconwire.services.SymbolFontService"/>
         <projectService serviceImplementation="com.iconwire.services.CliService"/>
         <projectService serviceImplementation="com.iconwire.services.ProjectService"/>
-        <projectService serviceImplementation="com.iconwire.services.SymbolSelectionService"/>
         <projectService serviceImplementation="com.iconwire.services.PsiIconService"/>
     </extensions>
 

@@ -3,9 +3,10 @@ use regex::Regex;
 /// Add imports for generated icons and remove `material.icons` imports that
 /// `probe` (the source without the replaced references) no longer uses.
 pub fn fix_kotlin_imports(content: &str, probe: &str, new_imports: &[String]) -> String {
+    let code = crate::core::scanner::mask_kotlin_non_code(content);
     let missing: Vec<_> = new_imports
         .iter()
-        .filter(|import| !content.lines().any(|line| line.trim() == import.as_str()))
+        .filter(|import| !code.lines().any(|line| line.trim() == import.as_str()))
         .map(String::as_str)
         .collect();
     let with_imports = if missing.is_empty() {
@@ -14,9 +15,17 @@ pub fn fix_kotlin_imports(content: &str, probe: &str, new_imports: &[String]) ->
         insert_imports(content, &missing.join("\n"))
     };
     let stale = stale_material_icon_imports(probe);
+    if stale.is_empty() {
+        return with_imports;
+    }
+    // Masking keeps line lengths, so the masked line tells whether the text is a real
+    // import or the same words inside a string or comment.
+    let masked = crate::core::scanner::mask_kotlin_non_code(&with_imports);
     with_imports
         .split_inclusive('\n')
-        .filter(|line| !stale.contains(line.trim()))
+        .zip(masked.split_inclusive('\n'))
+        .filter(|(line, code)| !(stale.contains(line.trim()) && code.trim() == line.trim()))
+        .map(|(line, _)| line)
         .collect()
 }
 
@@ -54,10 +63,12 @@ pub fn insert_imports(content: &str, import_line: &str) -> String {
 
 fn stale_material_icon_imports(content: &str) -> std::collections::HashSet<String> {
     let body = strip_import_lines(&crate::core::scanner::mask_kotlin_non_code(content));
+    // Import paths contain no literals, so a masked import line equals the original.
     let import_re = static_regex!(
         r"^import\s+androidx\.compose\.material\.icons(?:\.[A-Za-z_][A-Za-z0-9_]*)*\.([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?;?$"
     );
-    content
+    let masked = crate::core::scanner::mask_kotlin_non_code(content);
+    masked
         .lines()
         .map(str::trim)
         .filter(|line| {
@@ -147,6 +158,16 @@ mod tests {
         );
         let at_end = insert_imports("package app", "import app.icons.Home");
         assert_eq!(at_end, "package app\nimport app.icons.Home\n");
+    }
+
+    #[test]
+    fn stale_import_text_inside_a_string_is_kept() {
+        let input = "package app\nimport androidx.compose.material.icons.filled.Home\nval doc = \"\"\"\nimport androidx.compose.material.icons.filled.Home\n\"\"\"\n";
+        let output = fix(input, input, &[]);
+        assert_eq!(
+            output,
+            "package app\nval doc = \"\"\"\nimport androidx.compose.material.icons.filled.Home\n\"\"\"\n"
+        );
     }
 
     #[test]

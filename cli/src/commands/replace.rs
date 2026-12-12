@@ -46,6 +46,11 @@ pub fn run(icons: Vec<String>, all: bool, project: PathBuf, options: ReplaceOpti
     }
     let scanner = Scanner::new()?;
     let report = scanner.scan(&project, &config)?;
+    report.print_warnings();
+    anyhow::ensure!(
+        options.dry_run || report.warnings.is_empty(),
+        "Incomplete scan. Resolve the warnings before applying."
+    );
 
     let usages = if all {
         report.usages.clone()

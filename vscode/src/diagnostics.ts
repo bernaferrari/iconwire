@@ -31,6 +31,9 @@ export class IconWireDiagnostics {
     if (!report) {
       return null;
     }
+    if (report.warnings?.length) {
+      void vscode.window.showWarningMessage("IconWire scan incomplete. " + report.warnings.join(" "));
+    }
     this.applyReport(report);
     return report;
   }
@@ -38,6 +41,16 @@ export class IconWireDiagnostics {
   applyReport(report: ScanReport): void {
     this.collection.clear();
     const byFile = new Map<string, vscode.Diagnostic[]>();
+
+    if (report.warnings?.length) {
+      const file = vscode.Uri.file(path.join(report.project, "iconwire.toml"));
+      this.collection.set(file, report.warnings.map(message => {
+        const diagnostic = new vscode.Diagnostic(new vscode.Range(0, 0, 0, 0),
+          "Incomplete scan. " + message, vscode.DiagnosticSeverity.Warning);
+        diagnostic.source = DIAGNOSTIC_SOURCE;
+        return diagnostic;
+      }));
+    }
 
     for (const usage of report.usages) {
       const filePath = this.resolveFilePath(report.project, usage.file);

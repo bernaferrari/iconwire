@@ -245,7 +245,7 @@ pub fn generate_icon_files(
         let changed = existing.as_deref() != Some(content.as_str());
         if changed && !dry_run {
             fs::create_dir_all(dir).with_context(|| format!("Creating {}", dir.display()))?;
-            fs::write(&path, &content).with_context(|| format!("Writing {}", path.display()))?;
+            crate::core::files::write_project_file(&path, &content)?;
         }
         generation.files.push(GeneratedFile {
             path,
@@ -258,7 +258,8 @@ pub fn generate_icon_files(
     for (path, _) in generated_files(dir)? {
         if !kept.contains(&path) {
             if !dry_run {
-                fs::remove_file(&path).with_context(|| format!("Removing {}", path.display()))?;
+                crate::core::files::remove_project_file(&path)
+                    .with_context(|| format!("Removing {}", path.display()))?;
             }
             generation.removed.push(path);
         }

@@ -21,3 +21,7 @@ plugin/out/
 Thumbs.db
 # Dart and Flutter
 .dart_tool/
+
+/plugin/bin/
+/vscode/bin/
+/plugin/.kotlin/

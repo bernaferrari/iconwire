@@ -51,9 +51,16 @@ jobs:
           if-no-files-found: error
 
   build-plugin:
+    needs: build-cli
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          path: plugin/bin
+          merge-multiple: true
+      - run: chmod +x plugin/bin/iconwire-*
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -63,6 +70,9 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew buildPlugin --no-daemon
+          for cli in bin/iconwire-*; do
+            unzip -p build/distributions/iconwire-plugin-*.zip "iconwire-plugin/$cli" | cmp "$cli" -
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: plugin-zip
@@ -70,9 +80,16 @@ jobs:
           if-no-files-found: error
 
   build-vscode:
+    needs: build-cli
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          path: vscode/bin
+          merge-multiple: true
+      - run: chmod +x vscode/bin/iconwire-*
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -81,6 +98,9 @@ jobs:
         run: |
           npm ci
           npm run package -- -o iconwire-vscode.vsix
+          for cli in bin/iconwire-*; do
+            unzip -p iconwire-vscode.vsix "extension/$cli" | cmp "$cli" -
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: vscode-vsix
@@ -95,9 +115,15 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - name: Generate Homebrew formula
+        working-directory: artifacts
+        run: python3 ../source/scripts/homebrew-formula.py "$GITHUB_REF_NAME" > iconwire.rb
       - name: Generate asset checksums
         working-directory: artifacts
-        run: sha256sum iconwire-* > SHA256SUMS
+        run: sha256sum iconwire-* iconwire.rb > SHA256SUMS
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

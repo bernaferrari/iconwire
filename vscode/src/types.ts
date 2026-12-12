@@ -23,6 +23,7 @@ export interface ScanReport {
   deprecated_deps: DeprecatedDep[];
   usages: IconUsage[];
   unique_icons: string[];
+  warnings?: string[];
 }
 
 export interface SymbolEntry {

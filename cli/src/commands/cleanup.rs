@@ -69,7 +69,7 @@ pub fn run(project: PathBuf, apply: bool, force: bool, auto_yes: bool) -> Result
             }
         }
         for path in &unused {
-            fs::remove_file(path)?;
+            crate::core::files::remove_project_file(path)?;
         }
         println!("\n{} Deleted {} files.", "✓".green(), unused.len());
     } else {
@@ -115,7 +115,7 @@ pub(super) fn unreferenced_drawables(
         let text = match projected.iter().find(|(file, _)| file == path) {
             Some((_, text)) => text,
             None => {
-                disk = fs::read_to_string(path)?;
+                disk = crate::core::files::read_lossy(path)?;
                 &disk
             }
         };

@@ -119,6 +119,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const folder = vscode.workspace.workspaceFolders?.[0];
       return getCli() ?? (folder && new IconWireCli(folder.uri.fsPath));
     },
+    context.globalState,
   );
 
   context.subscriptions.push(
@@ -264,6 +265,7 @@ async function runScan(showSummary = true, document = vscode.window.activeTextEd
   }
 
   if (showSummary) {
+    if (report.warnings?.length) return;
     const depCount = report.deprecated_deps.length;
     const usageCount = report.usages.length;
     vscode.window.showInformationMessage(

@@ -82,3 +82,21 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run lint
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python ../scripts/test-symbol-browser.py
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked core::files
+      - run: cargo test --locked core::network
+      - run: cargo test --locked --test integration dependency_only_migration

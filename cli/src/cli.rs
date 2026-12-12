@@ -96,6 +96,38 @@ pub enum FlutterCommand {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Diagnose project, toolchain, Git and cache readiness without downloading anything
+    Doctor {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resolve a Compose symbol to its code and destination without writing files
+    Resolve {
+        name: String,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long, default_value = "outlined")]
+        style: IconStyle,
+        #[arg(long)]
+        filled: bool,
+        #[arg(long, default_value = "24")]
+        size: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Return cached variable-font outlines by hexadecimal code point as JSON
+    Glyphs {
+        #[arg(required = true)]
+        codes: Vec<String>,
+        #[arg(long, default_value = "outlined")]
+        style: IconStyle,
+        #[arg(long)]
+        filled: bool,
+        #[arg(long, default_value = "24")]
+        size: u32,
+    },
     /// Run Flutter-specific commands or explicitly target Flutter
     Flutter {
         #[command(subcommand)]
@@ -312,7 +344,7 @@ pub enum ProjectCommand {
         #[arg(long = "map")]
         mappings: Vec<String>,
 
-        /// Print the Flutter migration plan as JSON
+        /// Print a migration plan as JSON (Compose requires --dry-run)
         #[arg(long)]
         json: bool,
     },

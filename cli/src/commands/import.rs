@@ -132,16 +132,7 @@ pub fn run(icons: Vec<String>, project: PathBuf, options: ImportOptions) -> Resu
     for icon_input in &icons {
         let symbol_name = config.resolve_symbol_name(icon_input);
         validate_icon_name(&symbol_name)?;
-        let compose_name = symbol_name
-            .split('_')
-            .map(|p| {
-                let mut c = p.chars();
-                match c.next() {
-                    None => String::new(),
-                    Some(ch) => ch.to_uppercase().chain(c).collect(),
-                }
-            })
-            .collect::<String>();
+        let compose_name = crate::core::icon_files::snake_to_pascal(&symbol_name);
         let codepoint = if options.dry_run {
             codepoints
                 .icons

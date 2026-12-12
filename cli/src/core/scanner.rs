@@ -35,6 +35,20 @@ pub struct ScanReport {
     pub out_of_scope_deprecated_deps: Vec<DeprecatedDep>,
     pub usages: Vec<IconUsage>,
     pub unique_icons: Vec<String>,
+    /// Reasons the scan may have missed usages, such as the Material Symbol names being
+    /// unavailable for matching star-imported icons.
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+impl ScanReport {
+    /// Print each warning to stderr so `--json` stdout stays machine-readable.
+    pub fn print_warnings(&self) {
+        use colored::Colorize;
+        for warning in &self.warnings {
+            eprintln!("{} {}", "Warning:".yellow().bold(), warning);
+        }
+    }
 }
 
 struct ImportAlias {
@@ -51,7 +65,39 @@ pub struct Scanner {
     import_regex: Regex,
     aliased_icon_call_regex: Regex,
     aliased_reference_regex: Regex,
+    star_import_regex: Regex,
+    package_regex: Regex,
     extensions: HashSet<String>,
+    /// Material Symbol names used to confirm star-imported icons, or why they are
+    /// unavailable. Loaded only when a file has a Material star import.
+    known_symbols: std::sync::OnceLock<Result<HashSet<String>, String>>,
+}
+
+/// An icon referenced by its bare name through a Material star import. Kotlin resolves
+/// a same-package declaration before a star import, so the project scan drops the
+/// candidate when another file in `package` declares the same name.
+struct StarCandidate {
+    package: String,
+    usage: IconUsage,
+}
+
+/// Material Symbol names from the cache, downloading the codepoints list on a cold cache.
+/// Offline mode makes the download fail with a hint instead of reaching the network.
+fn load_symbol_names() -> Result<HashSet<String>> {
+    let cached = crate::core::assets::load_codepoints()?;
+    if !cached.icons.is_empty() {
+        return Ok(cached.icons.into_keys().collect());
+    }
+    eprintln!("Downloading Material Symbol names to match star-imported icons…");
+    let client = crate::core::network::client()?;
+    let content = crate::core::font::ensure_codepoints_cached(&client, false)?;
+    let names: HashSet<String> =
+        crate::core::font::CodepointIndex::from_codepoints_content(&content)
+            .icons
+            .into_keys()
+            .collect();
+    ensure!(!names.is_empty(), "the downloaded codepoints list is empty");
+    Ok(names)
 }
 
 impl Scanner {
@@ -76,11 +122,46 @@ impl Scanner {
             aliased_reference_regex: Regex::new(
                 r"(?:imageVector|painter|icon)\s*=\s*([A-Z][a-zA-Z0-9]*)\b",
             )?,
+            star_import_regex: Regex::new(
+                r"(?m)^[ \t]*import[ \t]+androidx\.compose\.material\.icons\.(?:(automirrored)\.)?(filled|outlined|rounded|sharp|twotone)\.\*[ \t]*;?[ \t]*\r?$",
+            )?,
+            package_regex: Regex::new(r"(?m)^[ \t]*package[ \t]+([\w.`]+)")?,
             extensions: ["kt", "kts", "java"]
                 .into_iter()
                 .map(String::from)
                 .collect(),
+            known_symbols: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Use `symbols` instead of the cached codepoints to confirm star-imported icons.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn with_known_symbols(self, symbols: impl IntoIterator<Item = String>) -> Self {
+        let _ = self.known_symbols.set(Ok(symbols.into_iter().collect()));
+        self
+    }
+
+    fn known_symbols(&self) -> Result<&HashSet<String>, &str> {
+        self.known_symbols
+            .get_or_init(|| {
+                // Unit tests stay independent of the developer's cache and the network.
+                if cfg!(test) {
+                    return Ok(HashSet::new());
+                }
+                load_symbol_names().map_err(|error| format!("{error:#}"))
+            })
+            .as_ref()
+            .map_err(String::as_str)
+    }
+
+    /// Explain usages a scan could not detect, once the scan has finished.
+    fn warnings(&self) -> Vec<String> {
+        match self.known_symbols.get() {
+            Some(Err(reason)) => vec![format!(
+                "Icons used through a Material star import (such as `import androidx.compose.material.icons.outlined.*`) were not scanned because the Material Symbol names are unavailable: {reason}"
+            )],
+            _ => Vec::new(),
+        }
     }
 
     pub fn scan(&self, project: &Path, config: &Config) -> Result<ScanReport> {
@@ -100,6 +181,8 @@ impl Scanner {
                                 .is_some_and(|ext| ext == "gradle" || ext == "kts"))
                 });
         let mut usages = Vec::new();
+        let mut star_candidates = Vec::new();
+        let mut declarations: HashMap<String, HashSet<String>> = HashMap::new();
 
         for entry in
             crate::core::walk::project_entries(&search_root).filter(|e| e.file_type().is_file())
@@ -109,9 +192,26 @@ impl Scanner {
                 continue;
             }
             if let Ok(content) = fs::read_to_string(path) {
-                usages.extend(self.scan_file(path, &content, config));
+                let masked = mask_kotlin_non_code(&content);
+                declarations
+                    .entry(self.package_of(&masked))
+                    .or_default()
+                    .extend(self.declared_names(&masked).map(str::to_owned));
+                let (direct, star) = self.scan_file_parts(path, &content, config);
+                usages.extend(direct);
+                star_candidates.extend(star);
             }
         }
+        usages.extend(
+            star_candidates
+                .into_iter()
+                .filter(|candidate| {
+                    !declarations
+                        .get(&candidate.package)
+                        .is_some_and(|names| names.contains(&candidate.usage.compose_name))
+                })
+                .map(|candidate| candidate.usage),
+        );
 
         usages.sort_by(|a, b| {
             a.file
@@ -134,6 +234,7 @@ impl Scanner {
             out_of_scope_deprecated_deps,
             usages,
             unique_icons,
+            warnings: self.warnings(),
         })
     }
 
@@ -261,6 +362,7 @@ impl Scanner {
             usages,
             unique_icons,
             deprecated_deps: Vec::new(),
+            warnings: Vec::new(),
             out_of_scope_deprecated_deps: Vec::new(),
         })
     }
@@ -271,6 +373,96 @@ impl Scanner {
     }
 
     fn scan_file(&self, path: &Path, content: &str, config: &Config) -> Vec<IconUsage> {
+        let (mut usages, star) = self.scan_file_parts(path, content, config);
+        usages.extend(star.into_iter().map(|candidate| candidate.usage));
+        usages.sort_by(|a, b| a.line.cmp(&b.line).then(a.column.cmp(&b.column)));
+        usages
+    }
+
+    fn package_of(&self, masked: &str) -> String {
+        self.package_regex
+            .captures(masked)
+            .map(|found| found[1].replace('`', ""))
+            .unwrap_or_default()
+    }
+
+    fn declared_names<'a>(&'a self, masked: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.shadowed_receiver
+            .captures_iter(masked)
+            .filter_map(|cap| cap.get(1).or_else(|| cap.get(2)))
+            .map(|name| name.as_str())
+    }
+
+    /// Bare icon names that can only come from the file's single Material star import.
+    fn star_matches(
+        &self,
+        path: &Path,
+        content: &str,
+        searchable: &str,
+        config: &Config,
+        seen: &mut HashSet<(usize, String)>,
+    ) -> Vec<StarCandidate> {
+        let mut stars = self.star_import_regex.captures_iter(searchable);
+        let (Some(star), None) = (stars.next(), stars.next()) else {
+            return Vec::new();
+        };
+        let auto_mirrored = star.get(1).is_some();
+        let style = package_style_to_compose(&star[2]);
+        // Explicit imports and local declarations win over a star import.
+        let mut shadowed: HashSet<&str> = self.declared_names(searchable).collect();
+        for line in searchable.lines().map(str::trim) {
+            let Some(import) = line.strip_prefix("import ") else {
+                continue;
+            };
+            let mut parts = import.trim_end_matches(';').split_whitespace();
+            if let Some(path) = parts.next() {
+                if let Some(name) = parts.nth(1).or_else(|| path.rsplit('.').next()) {
+                    shadowed.insert(name);
+                }
+            }
+        }
+        let Ok(known) = self.known_symbols() else {
+            return Vec::new();
+        };
+        let package = self.package_of(searchable);
+        let mut usages = Vec::new();
+        for regex in [&self.aliased_icon_call_regex, &self.aliased_reference_regex] {
+            for cap in regex.captures_iter(searchable) {
+                let Some(name) = cap.get(1) else { continue };
+                if shadowed.contains(name.as_str())
+                    || !known.contains(&config.resolve_symbol_name(name.as_str()))
+                {
+                    continue;
+                }
+                self.push_usage(
+                    path,
+                    content,
+                    config,
+                    &mut usages,
+                    seen,
+                    &style,
+                    name.as_str().to_owned(),
+                    name.as_str().to_owned(),
+                    name.start(),
+                    auto_mirrored,
+                );
+            }
+        }
+        usages
+            .into_iter()
+            .map(|usage| StarCandidate {
+                package: package.clone(),
+                usage,
+            })
+            .collect()
+    }
+
+    fn scan_file_parts(
+        &self,
+        path: &Path,
+        content: &str,
+        config: &Config,
+    ) -> (Vec<IconUsage>, Vec<StarCandidate>) {
         let mut usages = Vec::new();
         let mut seen = HashSet::new();
         let searchable = mask_kotlin_non_code(content);
@@ -351,6 +543,7 @@ impl Scanner {
             }
         }
 
+        let star = self.star_matches(path, content, &searchable, config, &mut seen);
         usages.sort_by(|a, b| {
             a.file
                 .cmp(&b.file)
@@ -358,7 +551,7 @@ impl Scanner {
                 .then(a.column.cmp(&b.column))
                 .then(a.compose_name.cmp(&b.compose_name))
         });
-        usages
+        (usages, star)
     }
 
     fn direct_matches(&self, content: &str) -> Vec<(String, String, String, usize, bool)> {
@@ -1011,6 +1204,86 @@ mod properties {
             let offset = offset_of(&source, usages[0].line, usages[0].column);
             prop_assert!(source[offset..].starts_with(&icon));
         }
+    }
+
+    fn star_scan(source: &str) -> Vec<IconUsage> {
+        Scanner::new()
+            .unwrap()
+            .with_known_symbols(["settings", "arrow_back", "home"].map(String::from))
+            .scan_content(source, &Config::default())
+    }
+
+    #[test]
+    fn finds_icons_used_through_a_material_star_import() {
+        let usages = star_scan(
+            "package app\nimport androidx.compose.material.icons.filled.*\nfun S() {\n    Icon(Settings, null)\n    Icon(imageVector = Home, contentDescription = null)\n    Icon(AppLogo, null)\n}\n",
+        );
+        let found: Vec<_> = usages
+            .iter()
+            .map(|u| {
+                (
+                    u.compose_name.as_str(),
+                    u.match_text.as_str(),
+                    u.filled,
+                    u.line,
+                    u.column,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("Settings", "Settings", true, 4, 10),
+                ("Home", "Home", true, 5, 24)
+            ]
+        );
+        let mirrored = star_scan(
+            "import androidx.compose.material.icons.automirrored.outlined.*\nval a = Icon(ArrowBack, null)\n",
+        );
+        assert!(mirrored[0].auto_mirrored && !mirrored[0].filled);
+    }
+
+    #[test]
+    fn star_import_candidates_yield_to_kotlin_name_resolution() {
+        let star = "import androidx.compose.material.icons.filled.*\n";
+        // Declared locally, imported explicitly, or ambiguous between two star imports.
+        for source in [
+            format!("{star}val Settings = MyIcon\nval a = Icon(Settings, null)\n"),
+            format!("{star}import app.icons.Settings\nval a = Icon(Settings, null)\n"),
+            format!("{star}import androidx.compose.material.icons.outlined.*\nval a = Icon(Settings, null)\n"),
+            format!("{star}// Icon(Settings, null)\n"),
+        ] {
+            assert!(star_scan(&source).is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn project_scan_drops_star_candidates_declared_elsewhere_in_the_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let star = "import androidx.compose.material.icons.filled.*\n";
+        fs::write(
+            root.join("Screen.kt"),
+            format!("package app\n{star}val a = Icon(Settings, null)\nval b = Icon(Home, null)\n"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("Icons.kt"),
+            "package app\nval Settings = MyIcon\n",
+        )
+        .unwrap();
+        fs::write(root.join("Other.kt"), "package other\nval Home = MyIcon\n").unwrap();
+        let report = Scanner::new()
+            .unwrap()
+            .with_known_symbols(["settings", "home"].map(String::from))
+            .scan(root, &Config::default())
+            .unwrap();
+        let names: Vec<_> = report
+            .usages
+            .iter()
+            .map(|u| u.compose_name.as_str())
+            .collect();
+        assert_eq!(names, ["Home"]);
     }
 
     #[test]

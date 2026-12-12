@@ -39,7 +39,16 @@ export class IconWireCli {
       return configured;
     }
 
+    const platform = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : process.platform;
+    const arch = process.arch === "arm64" ? "aarch64" : process.arch === "x64" ? "x86_64" : process.arch;
+    const binary = `iconwire-${platform}-${arch}${process.platform === "win32" ? ".exe" : ""}`;
+    const bundled = path.join(__dirname, "..", "bin", binary);
+    if (fs.existsSync(bundled)) {
+      if (process.platform !== "win32" && !(fs.statSync(bundled).mode & 0o100)) fs.chmodSync(bundled, 0o755);
+      return bundled;
+    }
     const candidates = [
+      "/opt/homebrew/bin/iconwire",
       "/usr/local/bin/iconwire",
       path.join(os.homedir(), ".cargo", "bin", "iconwire"),
       path.join(this.workspaceRoot, "cli", "target", "release", "iconwire"),
@@ -214,12 +223,20 @@ export class IconWireCli {
     return this.run(args);
   }
 
-  async composeProject(): Promise<{ resolved_config: ProjectConfig; icons_dir: string; icons_package?: string; drawable_dir?: string }> {
-    const result = await this.run(["agent", ...this.projectArgs()]);
-    if (!result.success) throw new Error(result.stderr || "Could not inspect the Compose project.");
-    const project = JSON.parse(result.stdout).project;
-    if (!project?.icons_dir || !project.resolved_config) throw new Error("Open a Kotlin file in a Compose project.");
-    return project;
+  async resolveSymbol(name: string, style: string, filled: boolean, size: number) {
+    const args = ["resolve", name, ...this.projectArgs(), "--json", "--style", style, "--size", String(size)];
+    if (filled) args.push("--filled");
+    const result = await this.run(args);
+    if (!result.success) throw new Error(result.stderr || "Could not resolve the icon. Check the IconWire CLI version.");
+    const symbol = JSON.parse(result.stdout);
+    if (typeof symbol.code !== "string" || typeof symbol.file !== "string" || typeof symbol.exists !== "boolean") {
+      throw new Error("Invalid IconWire symbol response.");
+    }
+    return {
+      code: symbol.code as string, exists: symbol.exists as boolean,
+      importLine: symbol.import as string | undefined,
+      destination: path.relative(this.workspaceRoot, symbol.file), backend: symbol.output_mode as string,
+    };
   }
 
   async importIcon(

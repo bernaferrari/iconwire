@@ -1,18 +1,18 @@
 package com.iconwire.toolwindow
 
+import com.google.gson.Gson
 import com.iconwire.model.IconFilter
-import com.iconwire.model.IconStyle
 import com.iconwire.model.SymbolEntry
+import com.iconwire.toolwindow.symbols.BrowserView
+import com.iconwire.toolwindow.symbols.SymbolBrowserView
+import com.iconwire.toolwindow.symbols.CollectionTab
 import com.iconwire.services.CliService
 import com.iconwire.services.ProjectService
-import com.iconwire.services.SymbolFontService
-import com.iconwire.services.SymbolSelectionService
 import com.iconwire.settings.IconWireSettings
 import com.iconwire.toolwindow.symbols.SymbolBrowseController
 import com.iconwire.toolwindow.symbols.SymbolFilterBar
-import com.iconwire.toolwindow.symbols.SymbolPreviewPanel
 import com.iconwire.ui.SymbolGridPanel
-import com.intellij.icons.AllIcons
+import com.iconwire.toolwindow.symbols.GlyphLoader
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -21,329 +21,327 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.LocalFileSystem
-import com.intellij.ui.OnePixelSplitter
-import com.intellij.ui.SearchTextField
-import com.intellij.ui.components.JBLabel
-import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBPanel
-import com.intellij.ui.components.JBScrollPane
-import com.intellij.util.ui.JBUI
-import com.intellij.util.ui.UIUtil
 import java.awt.BorderLayout
-import java.awt.CardLayout
-import java.awt.Component
-import java.awt.Dimension
-import java.awt.FlowLayout
-import java.awt.Font
 import java.awt.datatransfer.StringSelection
 import java.awt.event.ActionEvent
 import java.awt.event.KeyEvent
 import javax.swing.AbstractAction
-import javax.swing.ActionMap
-import javax.swing.DefaultListCellRenderer
-import javax.swing.DefaultListModel
-import javax.swing.InputMap
-import javax.swing.JButton
 import javax.swing.JComponent
-import javax.swing.JList
-import javax.swing.JPanel
 import javax.swing.KeyStroke
-import javax.swing.ListSelectionModel
-import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
-import javax.swing.event.ListSelectionEvent
 
 class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderLayout()) {
-    private val fontService = SymbolFontService.getInstance()
+    private var searchRevision = 0
+    private var previewRevision = 0
     private val projectService = ProjectService.getInstance(project)
     private val cliService = CliService.getInstance(project)
-    private val selectionService = SymbolSelectionService.getInstance(project)
     private val settings = IconWireSettings.getInstance()
     private val browseController = SymbolBrowseController()
 
-    private val searchField = SearchTextField(false).apply {
-        textEditor.emptyText.text = "Search 4,000+ symbols…"
-    }
     private val filterBar = SymbolFilterBar(
         defaultStyle = resolveDefaultStyle(),
         defaultSize = projectService.projectConfig().defaultSize ?: settings.defaultSize,
         preferFilled = settings.preferFilled,
     )
-    private val previewPanel = SymbolPreviewPanel()
-    private val iconList = JBList<SymbolEntry>()
-    private val listModel = DefaultListModel<SymbolEntry>()
-    private val listRenderer = SymbolListRenderer()
-    private val gridPanel = SymbolGridPanel()
-    private val listCard = JBPanel<JBPanel<*>>(CardLayout())
-    private val emptyStateLabel = JBLabel("No symbols match your search", SwingConstants.CENTER)
-    private val loadingLabel = JBLabel(
-        "<html><center>Loading Material Symbols…<br><small>Requires network on first launch</small></center>",
-        SwingConstants.CENTER,
-    )
-    private val statusLabel = JBLabel(" ")
-    private val insertBtn = JButton("Insert at Cursor", AllIcons.General.Add)
-    private val importBtn = JButton("Import & Insert", AllIcons.Actions.Download)
-    private val importOnlyBtn = JButton("Import Only", AllIcons.Toolbar.AddSlot)
-
-    @Volatile
-    private var displayFilter = IconFilter()
-    private var searchTimer: Timer? = null
+    private val preferences get() = settings.state
+    private val glyphs: GlyphLoader = GlyphLoader(project, cliService, ::currentFilter)
+    private val gridPanel = SymbolGridPanel(glyphs::glyph)
+    private val grid = gridPanel.grid
+    internal val browser = SymbolBrowserView(filterBar, gridPanel)
+    private val searchField = browser.search.textEditor
+    private val statusLabel = browser.status
+    private val previewPanel = browser.preview
+    private val insertBtn = previewPanel.insert
+    private var entries = emptyList<SymbolEntry>()
     private var busy = false
-    private var gridView = false
+    private var appliedQuery = ""
+    private var catalogAvailable = false
+    private val restoreStatus = Timer(2800) { statusLabel.text = "" }.apply { isRepeats = false }
+    private val searchTimer = Timer(100) { refreshList() }.apply { isRepeats = false }
+    private val previewTimer = Timer(75) { resolvePreview() }.apply { isRepeats = false }
+    private var searchPending = false
+    private var focusResults = false
 
     init {
-        border = JBUI.Borders.empty(10)
-        iconList.model = listModel
-        iconList.cellRenderer = listRenderer
-        iconList.fixedCellHeight = JBUI.scale(36)
-        iconList.selectionMode = ListSelectionModel.SINGLE_SELECTION
-
-        emptyStateLabel.foreground = UIUtil.getLabelDisabledForeground()
-        loadingLabel.foreground = UIUtil.getLabelDisabledForeground()
-
-        add(buildTopPanel(), BorderLayout.NORTH)
-        add(buildCenterPanel(), BorderLayout.CENTER)
-        add(buildBottomPanel(), BorderLayout.SOUTH)
-
+        glyphs.attach(grid)
+        glyphs.onLoaded = { previewPanel.previewGlyph.icon = selectedIcon()?.let { glyphs.glyph(it, 28) } }
+        glyphs.onError = { statusLabel.text = "Check the CLI and refresh symbols" }
+        gridPanel.view = BrowserView.entries.firstOrNull { it.name == preferences.browserView } ?: BrowserView.COMPACT
+        filterBar.view = gridPanel.view
+        add(browser, BorderLayout.CENTER)
         wireListeners()
-        wireKeyboardShortcuts()
-        setBusy(true, "Loading Material Symbols…")
-        browseController.warmAssets { result -> applyResults(result.entries, result.status); setBusy(false) }
-    }
-
-    override fun addNotify() {
-        super.addNotify()
-        SwingUtilities.invokeLater { searchField.requestFocusInWindow() }
-    }
-
-    private fun buildTopPanel(): JPanel = JBPanel<JBPanel<*>>(BorderLayout(JBUI.scale(0), JBUI.scale(8))).apply {
-        isOpaque = false
-        add(searchField, BorderLayout.NORTH)
-        add(filterBar, BorderLayout.SOUTH)
-    }
-
-    private fun buildCenterPanel(): JPanel {
-        listCard.apply {
-            add(JBScrollPane(iconList).apply { border = JBUI.Borders.empty() }, "list")
-            add(gridPanel, "grid")
-            add(emptyStateLabel, "empty")
-            add(loadingLabel, "loading")
+        setBusy(true, "Loading symbols…")
+        browseController.warmAssets {
+            if (!project.isDisposed) refreshList()
         }
-        return OnePixelSplitter(false, 0.58f).apply {
-            firstComponent = listCard
-            secondComponent = previewPanel
-            dividerWidth = 1
-        }
-    }
-
-    private fun buildBottomPanel(): JPanel = JBPanel<JBPanel<*>>(BorderLayout()).apply {
-        isOpaque = false
-        border = JBUI.Borders.emptyTop(10)
-        add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply {
-            isOpaque = false
-            add(statusLabel)
-        }, BorderLayout.WEST)
-        add(JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply {
-            isOpaque = false
-            add(insertBtn)
-            add(importOnlyBtn)
-            add(importBtn)
-        }, BorderLayout.EAST)
     }
 
     private fun wireListeners() {
-        searchField.addDocumentListener(object : DocumentListener {
+        searchField.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(e: DocumentEvent) = scheduleSearch()
             override fun removeUpdate(e: DocumentEvent) = scheduleSearch()
             override fun changedUpdate(e: DocumentEvent) = scheduleSearch()
         })
-
-        val filterChanged = {
-            syncDisplayFilter()
-            iconList.repaint()
-            gridPanel.repaintGlyphs()
-            refreshPreview()
+        browser.onTab = {
+            grid.clearSelection()
+            showEntries()
         }
-        filterBar.styleCombo.addActionListener { filterChanged() }
-        filterBar.filledCheck.addActionListener { filterChanged() }
-        filterBar.sizeSpinner.addChangeListener { filterChanged() }
-        filterBar.refreshBtn.addActionListener { refreshIndex() }
-        filterBar.gridToggle.addActionListener { toggleViewMode() }
-
-        iconList.addListSelectionListener { e: ListSelectionEvent ->
-            if (!e.valueIsAdjusting) onSelectionChanged(iconList.selectedValue)
+        filterBar.onVariant = ::changeVariant
+        filterBar.onRefresh = {
+            searchTimer.stop()
+            setBusy(true, "Refreshing symbols…")
+            refreshList(refresh = true)
         }
-        gridPanel.onSelectionChanged = { entry -> onSelectionChanged(entry) }
-
-        previewPanel.onCopyName = { copyToClipboard(selectedIcon()?.name?.let(::formatDisplayName)) }
-        previewPanel.onCopyCode = { copyInsertCode() }
-
-        insertBtn.addActionListener { insertAtCursor() }
-        importBtn.addActionListener { importAndWire() }
-        importOnlyBtn.addActionListener { importOnly() }
-
-        searchField.textEditor.addKeyListener(object : java.awt.event.KeyAdapter() {
-            override fun keyPressed(e: KeyEvent) {
-                when (e.keyCode) {
-                    KeyEvent.VK_DOWN -> {
-                        if (listModel.size > 0 && !gridView) {
-                            iconList.requestFocusInWindow()
-                            if (iconList.selectedIndex < 0) iconList.selectedIndex = 0
-                        }
-                        e.consume()
-                    }
-                    KeyEvent.VK_ESCAPE -> {
-                        searchField.text = ""
-                        e.consume()
-                    }
+        filterBar.onView = {
+            preferences.browserView = it.name
+            gridPanel.view = it
+        }
+        gridPanel.onViewportChanged = { glyphs.schedule() }
+        gridPanel.onInsert = { insertSelection() }
+        grid.addListSelectionListener {
+            if (!it.valueIsAdjusting) {
+                refreshPreview()
+                if (grid.selectedIndex >= 0) SwingUtilities.invokeLater {
+                    if (grid.selectedIndex >= 0 && grid.hasFocus()) grid.ensureIndexIsVisible(grid.selectedIndex)
                 }
             }
-        })
-    }
-
-    private fun wireKeyboardShortcuts() {
-        val enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)
-        getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(enter, "insertAtCursor")
-        actionMap.put("insertAtCursor", object : AbstractAction() {
-            override fun actionPerformed(e: ActionEvent) {
-                if (!busy) insertAtCursor()
+        }
+        previewPanel.copy.addActionListener { copyInsertCode() }
+        previewPanel.favorite.addActionListener {
+            val name = selectedIcon()?.name ?: return@addActionListener
+            preferences.favorites = if (name in preferences.favorites) preferences.favorites - name
+                else listOf(name) + preferences.favorites
+            previewPanel.showFavorite(name in preferences.favorites)
+            if (browser.tab == CollectionTab.FAVORITES) showEntries()
+        }
+        previewPanel.close.addActionListener { closePreview() }
+        previewPanel.onInsert = { insertSelection() }
+        previewPanel.onImport = { if (!busy && !searchPending) importOnly() }
+        previewPanel.onCopyName = { copyToClipboard(selectedIcon()?.name) }
+        fun bind(component: JComponent, key: KeyStroke, action: () -> Unit) {
+            component.getInputMap(JComponent.WHEN_FOCUSED).put(key, key)
+            component.actionMap.put(key, object : AbstractAction() {
+                override fun actionPerformed(e: ActionEvent) = action()
+            })
+        }
+        for (key in listOf(KeyEvent.VK_DOWN, KeyEvent.VK_ENTER)) {
+            bind(searchField, KeyStroke.getKeyStroke(key, 0)) {
+                if (searchPending) focusResults = true else focusGrid()
             }
-        })
-    }
-
-    private fun toggleViewMode() {
-        gridView = !gridView
-        filterBar.gridToggle.text = if (gridView) "List" else "Grid"
-        if (listModel.isEmpty) {
-            showListCard(if (busy) "loading" else "empty")
-            return
         }
-        showListCard(if (gridView) "grid" else "list")
-        if (gridView) {
-            gridPanel.setEntries(listModelElements(), displayFilter)
-            gridPanel.selectedEntry()?.let { onSelectionChanged(it) }
+        bind(searchField, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0)) {
+            if (searchField.text.isEmpty()) closePreview() else searchField.text = ""
         }
+        bind(grid, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)) { insertSelection() }
+        bind(grid, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0)) { closePreview() }
+        bind(grid, KeyStroke.getKeyStroke('/')) { searchField.requestFocusInWindow() }
     }
 
-    private fun onSelectionChanged(entry: SymbolEntry?) {
-        refreshPreview()
-        updateActionButtons()
-        entry?.let { selectionService.remember(it, displayFilter) }
+    private fun focusGrid() {
+        if (grid.model.size == 0 || busy) return
+        grid.requestFocusInWindow()
+        if (grid.selectedIndex < 0) grid.selectedIndex = 0
+        grid.ensureIndexIsVisible(grid.selectedIndex)
     }
 
-    private fun syncDisplayFilter() {
-        displayFilter = currentFilter()
-        listRenderer.filter = displayFilter
+    private fun closePreview() {
+        if (busy) return
+        grid.clearSelection()
+        searchField.requestFocusInWindow()
     }
 
     private fun currentFilter(): IconFilter = IconFilter(
         query = searchField.text,
-        style = IconStyle.fromLabel(filterBar.styleCombo.selectedItem as? String ?: "Outlined"),
-        filled = filterBar.filledCheck.isSelected,
-        size = filterBar.sizeSpinner.value as Int,
+        style = filterBar.style,
+        filled = filterBar.fill.isSelected,
+        size = filterBar.sizeDp,
     )
 
     private fun scheduleSearch() {
-        searchTimer?.stop()
-        searchTimer = Timer(250) { refreshList() }.also {
-            it.isRepeats = false
-            it.start()
-        }
-    }
-
-    private fun showListCard(name: String) {
-        (listCard.layout as CardLayout).show(listCard, name)
-    }
-
-    private fun updateActionButtons() {
-        val hasSelection = selectedIcon() != null
-        importOnlyBtn.isEnabled = !busy && hasSelection
-        insertBtn.isEnabled = !busy && hasSelection
-        importBtn.isEnabled = !busy && hasSelection
-    }
-
-    private fun refreshList() {
-        syncDisplayFilter()
-        browseController.search(currentFilter()) { result -> applyResults(result.entries, result.status) }
-    }
-
-    private fun applyResults(results: List<SymbolEntry>, status: String) {
-        listModel.clear()
-        results.forEach { listModel.addElement(it) }
-        statusLabel.text = status
-        when {
-            results.isEmpty() -> {
-                showListCard("empty")
-                emptyStateLabel.text = if (searchField.text.isBlank()) {
-                    "No symbols available — try Refresh"
-                } else {
-                    "No symbols match \"${searchField.text}\""
-                }
-                gridPanel.setEntries(emptyList(), displayFilter)
-                previewPanel.clear()
-            }
-            else -> {
-                showListCard(if (gridView) "grid" else "list")
-                if (gridView) {
-                    gridPanel.setEntries(results, displayFilter)
-                } else if (iconList.selectedIndex < 0) {
-                    iconList.selectedIndex = 0
-                }
-                refreshPreview()
-            }
-        }
+        searchRevision++
+        focusResults = false
+        searchPending = true
         updateActionButtons()
+        searchTimer.restart()
+    }
+
+    private fun refreshList(refresh: Boolean = false) {
+        val revision = ++searchRevision
+        val query = searchField.text
+        browseController.search(query, refresh) { results, total ->
+            if (revision != searchRevision || project.isDisposed) return@search
+            searchPending = false
+            if (query != appliedQuery) grid.clearSelection()
+            if (refresh) changeVariant()
+            entries = results
+            appliedQuery = query
+            catalogAvailable = total > 0
+            showEntries()
+            setBusy(false)
+            if (focusResults && searchField.hasFocus()) focusGrid()
+            focusResults = false
+        }
+    }
+
+    private fun showEntries() {
+        val searching = appliedQuery.isNotBlank()
+        val visible = browser.tab.filter(entries, searching, preferences.favorites, preferences.recent)
+        browser.showCount(visible.size)
+        grid.emptyText.text = when {
+            !catalogAvailable -> "Use Refresh in the title bar"
+            searching -> "No matching symbols"
+            else -> browser.tab.empty
+        }
+        restoreStatus.stop()
+        statusLabel.text = ""
+        gridPanel.setEntries(visible, appliedQuery, selectedIcon())
+        glyphs.schedule()
+    }
+
+    private fun changeVariant() {
+        glyphs.invalidate()
+        refreshPreview()
     }
 
     private fun refreshPreview() {
+        previewRevision++
+        previewTimer.stop()
         val selected = selectedIcon()
-        if (selected == null) {
-            previewPanel.clear()
-            return
-        }
-        val filter = displayFilter
-        val glyph = fontService.glyph(selected.codepoint)
-        val symbolFont = fontService.deriveFont(filter.style, filter.size.toFloat() * 2.5f, filter.filled)
-
+        previewPanel.isVisible = selected != null
+        updateActionButtons()
+        if (selected == null) return
         previewPanel.previewName.text = formatDisplayName(selected.name)
-        previewPanel.previewMeta.text = buildString {
-            append(filter.style.label)
-            if (filter.filled) append(" · filled")
-            append(" · ${filter.size}dp")
-        }
-        previewPanel.previewCode.text = projectService.insertCode(selected.name, filter.style, filter.filled, filter.size)
+        previewPanel.previewName.toolTipText = "${selected.name} · U+${selected.codepoint.uppercase()}"
+        previewPanel.previewGlyph.icon = glyphs.glyph(selected, 28)
+        previewPanel.showFavorite(selected.name in preferences.favorites)
+        previewPanel.previewCode.text = "Checking project…"
+        previewPanel.previewCode.toolTipText = null
+        previewPanel.copy.isEnabled = false
+        insertBtn.toolTipText = null
+        insertBtn.action.putValue(javax.swing.Action.NAME, "Insert Icon")
+        previewTimer.restart()
+        glyphs.schedule()
+    }
 
-        if (glyph != null && symbolFont != null) {
-            previewPanel.previewGlyph.text = glyph
-            previewPanel.previewGlyph.font = symbolFont
-            previewPanel.previewGlyph.foreground = UIUtil.getLabelForeground()
-        } else {
-            previewPanel.previewGlyph.font = previewPanel.previewGlyph.font.deriveFont(Font.PLAIN, 12f)
-            previewPanel.previewGlyph.text = "?"
-            previewPanel.previewGlyph.foreground = UIUtil.getLabelDisabledForeground()
+    private fun resolvePreview() {
+        val revision = previewRevision
+        val selected = selectedIcon() ?: return
+        if (project.isDisposed) return
+        resolve(selected, currentFilter()) { resolved, error ->
+            if (revision != previewRevision) return@resolve
+            previewPanel.previewCode.text = resolved?.code ?: "Preview unavailable"
+            previewPanel.previewCode.toolTipText = resolved?.let { "${it.code} · ${it.file}" } ?: error
+            previewPanel.copy.isEnabled = resolved != null
+            insertBtn.action.putValue(javax.swing.Action.NAME, if (resolved?.exists == false) "Add and Insert" else "Insert Icon")
+            insertBtn.toolTipText = resolved?.file
         }
     }
 
-    private fun selectedIcon(): SymbolEntry? =
-        if (gridView) gridPanel.selectedEntry() else iconList.selectedValue
+    override fun addNotify() {
+        super.addNotify()
+        SwingUtilities.invokeLater { if (isShowing) glyphs.schedule() }
+    }
+
+    private fun selectedIcon(): SymbolEntry? = grid.selectedValue
+
+    private fun updateActionButtons() {
+        val enabled = !busy && !searchPending && selectedIcon() != null
+        insertBtn.isEnabled = enabled
+        previewPanel.favorite.isEnabled = enabled
+        previewPanel.close.isEnabled = !busy
+        grid.isEnabled = !busy && !searchPending
+        browser.actionsEnabled = !busy && !searchPending
+    }
+
+    fun insertSelection(): Boolean {
+        if (busy || searchPending || selectedIcon() == null) return false
+        insertAtCursor()
+        return true
+    }
 
     private fun insertAtCursor() {
         val icon = selectedIcon() ?: return
         val filter = currentFilter()
-        val code = projectService.insertCode(icon.name, filter.style, filter.filled, filter.size)
         val editor = FileEditorManager.getInstance(project).selectedTextEditor
-        if (editor == null) {
-            Messages.showWarningDialog(project, "Open a Kotlin file to insert the icon.", "IconWire")
+        val file = editor?.let { com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getFile(it.document) }
+        if (editor == null || file?.extension != "kt" || editor.isViewer || !editor.document.isWritable || editor.caretModel.caretCount != 1) {
+            Messages.showWarningDialog(project, "Choose one insertion point in a writable Kotlin file.", "IconWire")
             return
         }
-        WriteCommandAction.runWriteCommandAction(project) {
-            projectService.insertAtCursor(editor, code)
+        val document = editor.document
+        fun snapshot() = InsertionTarget(
+            document.modificationStamp, editor.caretModel.offset,
+            editor.selectionModel.selectionStart, editor.selectionModel.selectionEnd,
+            selectedIcon(), currentFilter(),
+        )
+        val target = snapshot()
+        fun current() = !project.isDisposed && !editor.isDisposed && file.isValid &&
+            FileEditorManager.getInstance(project).selectedTextEditor === editor &&
+            editor.document === document && document.isWritable && !editor.isViewer && editor.caretModel.caretCount == 1 &&
+            target == snapshot()
+
+        fun insert(resolved: ResolvedSymbol) {
+            val code = resolved.code
+            if (!current()) {
+                statusLabel.text = "Target changed. Choose the insertion point again."
+                return
+            }
+            WriteCommandAction.runWriteCommandAction(project) {
+                if (target.start != target.end) {
+                    document.deleteString(target.start, target.end)
+                    editor.caretModel.moveToOffset(target.start)
+                }
+                projectService.insertAtCursor(editor, code, resolved.importLine?.removePrefix("import ")?.substringBeforeLast('.'))
+            }
+            preferences.recent = (listOf(icon.name) + preferences.recent).distinct().take(12)
+            if (browser.tab == CollectionTab.RECENT) showEntries()
+            statusLabel.text = "Inserted $code"
+            restoreStatus.restart()
         }
-        statusLabel.text = "Inserted $code"
+
+        setBusy(true, "Checking ${icon.name}…")
+        resolve(icon, filter) { resolved, error ->
+            setBusy(false)
+            when {
+                !current() -> statusLabel.text = "Target changed. Choose the insertion point again."
+                resolved == null -> importFailed(error) {}
+                resolved.exists -> insert(resolved)
+                else -> importOnly { success ->
+                    if (success) {
+                        if (java.io.File(resolved.file).isFile) insert(resolved)
+                        else statusLabel.text = "Could not find the generated file. Check the project configuration."
+                    }
+                }
+            }
+        }
     }
+
+    private fun resolve(icon: SymbolEntry, filter: IconFilter, complete: (ResolvedSymbol?, String) -> Unit) {
+        val args = mutableListOf(
+            "resolve", icon.name, "--json", "--style", filter.style.label.lowercase(),
+            "--size", filter.size.toString(),
+        )
+        if (filter.filled) args.add("--filled")
+        cliService.runAsync(*args.toTypedArray()).thenAccept { result ->
+            ApplicationManager.getApplication().invokeLater {
+                if (project.isDisposed) return@invokeLater
+                val resolved = runCatching {
+                    check(result.success)
+                    Gson().fromJson(result.stdout, ResolvedSymbol::class.java)
+                }.getOrNull()
+                complete(resolved, result.output)
+            }
+        }
+    }
+
+    private data class ResolvedSymbol(
+        val code: String, val exists: Boolean, val file: String,
+        @com.google.gson.annotations.SerializedName("import") val importLine: String?,
+    )
 
     private fun importOnly(onComplete: (Boolean) -> Unit = {}) {
         val icon = selectedIcon() ?: return onComplete(false)
@@ -352,10 +350,12 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
         cliService.import(icon.name, filter.style.label.lowercase(), filter.filled, filter.size)
             .thenAccept { result ->
                 ApplicationManager.getApplication().invokeLater {
+                    if (project.isDisposed) return@invokeLater
                     if (result.success) {
                         refreshProjectAssets()
                         statusLabel.text = "Imported ${icon.name}"
                         setBusy(false)
+                        refreshPreview()
                         onComplete(true)
                     } else {
                         importFailed(result.output, onComplete)
@@ -372,49 +372,30 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
     }
 
     private fun refreshProjectAssets() {
+        LocalFileSystem.getInstance().refreshAndFindFileByPath(projectService.findDrawableDir().absolutePath)
         LocalFileSystem.getInstance().refreshAndFindFileByPath(projectService.findFontDir().absolutePath)
         LocalFileSystem.getInstance().refreshAndFindFileByPath(projectService.findIconsDir().absolutePath)
-    }
-
-    private fun importAndWire() {
-        if (selectedIcon() == null) {
-            Messages.showWarningDialog(project, "Select a symbol first.", "IconWire")
-            return
-        }
-        importOnly { if (it) insertAtCursor() }
-    }
-
-    private fun refreshIndex() {
-        setBusy(true, "Downloading font + codepoints…")
-        browseController.refreshIndex { result ->
-            applyResults(result.entries, result.status)
-            setBusy(false)
-        }
     }
 
     private fun copyToClipboard(text: String?) {
         if (text.isNullOrBlank()) return
         CopyPasteManager.getInstance().setContents(StringSelection(text))
         statusLabel.text = "Copied to clipboard"
+        restoreStatus.restart()
     }
 
     private fun copyInsertCode() {
-        val icon = selectedIcon() ?: return
-        val filter = currentFilter()
-        copyToClipboard(projectService.insertCode(icon.name, filter.style, filter.filled, filter.size))
+        if (previewPanel.copy.isEnabled) copyToClipboard(previewPanel.previewCode.text)
     }
 
     private fun setBusy(value: Boolean, message: String? = null) {
         busy = value
-        searchField.isEnabled = !value
-        filterBar.styleCombo.isEnabled = !value
-        filterBar.filledCheck.isEnabled = !value
-        filterBar.sizeSpinner.isEnabled = !value
-        filterBar.refreshBtn.isEnabled = !value
-        filterBar.gridToggle.isEnabled = !value
-        iconList.isEnabled = !value
+        browser.lock(value)
         updateActionButtons()
-        message?.let { statusLabel.text = it }
+        message?.let {
+            restoreStatus.stop()
+            statusLabel.text = it
+        }
     }
 
     private fun resolveDefaultStyle(): String {
@@ -427,33 +408,17 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
         }
     }
 
-    private fun listModelElements(): List<SymbolEntry> =
-        (0 until listModel.size).map { listModel.getElementAt(it) }
-
     private fun formatDisplayName(name: String): String =
         name.split('_').joinToString(" ") { word -> StringUtil.capitalize(word) }
 
-    private class SymbolListRenderer : DefaultListCellRenderer() {
-        var filter: IconFilter = IconFilter()
-        private val fontService = SymbolFontService.getInstance()
-
-        override fun getListCellRendererComponent(
-            list: JList<*>?,
-            value: Any?,
-            index: Int,
-            isSelected: Boolean,
-            cellHasFocus: Boolean,
-        ): Component {
-            super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus)
-            border = JBUI.Borders.empty(4, 8)
-            if (value is SymbolEntry) {
-                val glyph = fontService.glyph(value.codepoint)
-                val symbolFont = fontService.deriveFont(filter.style, 18f, filter.filled)
-                val displayName = value.name.split('_').joinToString(" ") { StringUtil.capitalize(it) }
-                text = if (glyph != null) "  $glyph   $displayName" else displayName
-                font = symbolFont ?: font.deriveFont(Font.PLAIN, 13f)
-            }
-            return this
-        }
-    }
 }
+
+/** State which must still match when the asynchronous import returns. */
+internal data class InsertionTarget(
+    val stamp: Long,
+    val offset: Int,
+    val start: Int,
+    val end: Int,
+    val icon: SymbolEntry?,
+    val filter: IconFilter,
+)

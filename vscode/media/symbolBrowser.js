@@ -10,7 +10,6 @@
   const results = $("results");
   const summary = $("summary");
   const grid = $("grid");
-  const catalogScroll = $("catalogScroll");
   const empty = $("empty");
   const progress = $("progress");
   const detail = $("detail");
@@ -30,9 +29,11 @@
   let currentCode = "";
   let icons = [];
   let popularCount = 0;
+  let savedCount = 0;
   let total = 0;
   let loaded = false;
   let showNames = true;
+  let rendered = 0;
   const viewSwitch = $("view");
   const suggestions = $("suggestions");
   const SUGGESTIONS = ["arrow", "person", "settings", "check", "image"];
@@ -53,11 +54,8 @@
     root.setProperty("--glyph-family", `'${families[currentStyle] || families.outlined}'`);
     root.setProperty("--glyph-fill", currentFilled ? "1" : "0");
     root.setProperty("--glyph-opsz", String(currentSize));
-    styleGroup.querySelectorAll("[role=radio]").forEach((button) => {
-      const checked = button.dataset.value === currentStyle;
-      button.setAttribute("aria-checked", String(checked));
-      button.tabIndex = checked ? 0 : -1;
-    });
+    styleGroup.value = currentStyle;
+    $("styleValue").textContent = styleGroup.selectedOptions[0].text;
     filledToggle.setAttribute("aria-pressed", String(currentFilled));
     if (![...sizeSelect.options].some((option) => option.value === String(currentSize))) {
       const option = new Option(`${currentSize}dp`, String(currentSize));
@@ -65,7 +63,7 @@
       sizeSelect.add(option, after);
     }
     sizeSelect.value = String(currentSize);
-    $("sizeValue").textContent = `${currentSize}dp`;
+    $("sizeValue").textContent = `${currentSize} dp`;
   }
 
   function postFilter() {
@@ -126,41 +124,45 @@
 
   function applyNames() {
     document.body.classList.toggle("names", showNames);
-    viewSwitch.querySelectorAll("[role=radio]").forEach((button) => {
-      const checked = (button.dataset.names === "true") === showNames;
-      button.setAttribute("aria-checked", String(checked));
-      button.tabIndex = checked ? 0 : -1;
-    });
+    viewSwitch.setAttribute("aria-pressed", String(showNames));
+    viewSwitch.title = showNames ? "Hide icon names" : "Show icon names";
+  }
+
+  // Only build the next rows as the viewport approaches them. Preserve
+  // the selected item on layout changes and support jumping to End.
+  function appendIcons(end) {
+    const fragment = document.createDocumentFragment();
+    for (; rendered < Math.min(end, icons.length); rendered++) {
+      if (savedCount && rendered === 0) fragment.appendChild(sectionHeader("Favorites & recent"));
+      if (popularCount > savedCount && rendered === savedCount) fragment.appendChild(sectionHeader("Popular"));
+      if (popularCount > 0 && rendered === popularCount) {
+        fragment.appendChild(sectionHeader("All symbols", total.toLocaleString()));
+      }
+      fragment.appendChild(tile(icons[rendered]));
+    }
+    grid.appendChild(fragment);
   }
 
   function renderIcons() {
-    const fragment = document.createDocumentFragment();
-    for (let i = 0; i < icons.length; i++) {
-      if (popularCount > 0 && i === 0) fragment.appendChild(sectionHeader("Popular"));
-      if (popularCount > 0 && i === popularCount) {
-        fragment.appendChild(sectionHeader("All symbols", total.toLocaleString()));
-      }
-      fragment.appendChild(tile(icons[i]));
-    }
-    const first = fragment.querySelector(".card.selected") || fragment.querySelector(".card");
+    const selectedIndex = icons.findIndex(icon => icon.name === selectedName);
+    rendered = 0;
+    grid.replaceChildren();
+    appendIcons(Math.max(120, selectedIndex + 1));
+    const selected = grid.querySelector(".card.selected");
+    const first = selected || grid.querySelector(".card");
     if (first) first.tabIndex = 0;
-    grid.replaceChildren(fragment);
+    if (selected) selected.scrollIntoView({ block: "nearest" });
     updateEmpty();
   }
 
-  const scrollLayout = new ResizeObserver(() => {
-    const { clientHeight, scrollHeight, scrollTop } = results;
-    const max = scrollHeight - clientHeight;
-    catalogScroll.hidden = max <= 0;
-    if (max <= 0) return;
-    catalogScroll.max = String(max);
-    catalogScroll.value = String(scrollTop);
-    catalogScroll.style.setProperty("--thumb-height", `${Math.max(24, clientHeight ** 2 / scrollHeight)}px`);
-  });
-  scrollLayout.observe(results);
-  scrollLayout.observe(grid);
-  results.addEventListener("scroll", () => { catalogScroll.value = String(results.scrollTop); });
-  catalogScroll.addEventListener("input", () => { results.scrollTop = catalogScroll.valueAsNumber; });
+  function loadMore() {
+    if (rendered < icons.length && results.scrollTop + results.clientHeight + 400 >= results.scrollHeight) {
+      appendIcons(rendered + 120);
+    }
+  }
+  results.addEventListener("scroll", loadMore, { passive: true });
+  const resize = new ResizeObserver(loadMore);
+  resize.observe(grid);
 
   function updateEmpty() {
     const showEmpty = loaded && icons.length === 0;
@@ -208,6 +210,7 @@
     setFocusable(card);
     card.classList.add("selected");
     card.setAttribute("aria-pressed", "true");
+    if (selectedName === card.dataset.name && !detail.hidden) return;
     selectedName = card.dataset.name;
     vscode.postMessage({ type: "select", name: selectedName });
   }
@@ -218,13 +221,14 @@
       previous.classList.remove("selected");
       previous.setAttribute("aria-pressed", "false");
     }
+    if (previous && detail.contains(document.activeElement)) previous.focus();
     vscode.postMessage({ type: "deselect" });
   }
 
   function showActions({ target, needsImport, checking, hint }) {
     actions.hidden = !target;
     insert.disabled = !target || !!checking;
-    insert.textContent = checking ? "Checking project…" : needsImport ? "Add and insert" : "Insert Icon";
+    insert.textContent = checking ? "Checking…" : needsImport ? "Add & insert" : "Insert icon";
     addMultiple.hidden = target !== "flutter";
     addMultiple.disabled = addMultiple.hidden;
     actionHint.textContent = hint || "Open a Kotlin or Flutter Dart file to insert this icon.";
@@ -247,6 +251,7 @@
 
   // Geometry-based navigation works with section headers and any column count.
   function neighbour(card, direction) {
+    if (direction === "down" || direction === "right") loadMore();
     const list = [...cards()];
     const index = list.indexOf(card);
     if (direction === "left") return list[index - 1];
@@ -279,7 +284,7 @@
         break;
       case "ArrowDown": next = neighbour(card, "down"); break;
       case "Home": next = cards()[0]; break;
-      case "End": next = grid.lastElementChild; break;
+      case "End": appendIcons(icons.length); next = grid.lastElementChild; break;
       case "Enter":
         event.preventDefault();
         if (card.classList.contains("selected") && canInsert()) vscode.postMessage({ type: "insert" });
@@ -322,6 +327,7 @@
   });
 
   function setQuery(value) {
+    clearTimeout(searchTimer);
     search.value = value;
     clear.hidden = !value;
     results.scrollTop = 0;
@@ -341,36 +347,11 @@
     vscode.postMessage({ type: "showNames", value });
   }
 
-  viewSwitch.addEventListener("click", (event) => {
-    const button = event.target.closest("[role=radio]");
-    if (button) setShowNames(button.dataset.names === "true");
-  });
-
-  viewSwitch.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-    event.preventDefault();
-    setShowNames(!showNames);
-    viewSwitch.querySelector('[aria-checked="true"]').focus();
-  });
-
+  viewSwitch.addEventListener("click", () => setShowNames(!showNames));
   clear.addEventListener("click", resetSearch);
-
-  styleGroup.addEventListener("click", (event) => {
-    const button = event.target.closest("[role=radio]");
-    if (!button || button.dataset.value === currentStyle) return;
-    currentStyle = button.dataset.value;
+  styleGroup.addEventListener("change", () => {
+    currentStyle = styleGroup.value;
     postFilter();
-  });
-
-  styleGroup.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-    event.preventDefault();
-    const buttons = [...styleGroup.querySelectorAll("[role=radio]")];
-    const index = buttons.findIndex((b) => b.dataset.value === currentStyle);
-    const next = buttons[(index + (event.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length];
-    currentStyle = next.dataset.value;
-    postFilter();
-    next.focus();
   });
 
   filledToggle.addEventListener("click", () => {
@@ -386,6 +367,7 @@
   insert.addEventListener("click", () => vscode.postMessage({ type: "insert" }));
   addMultiple.addEventListener("click", () => vscode.postMessage({ type: "addMultiple" }));
   $("copy").addEventListener("click", () => vscode.postMessage({ type: "copy", code: currentCode }));
+  $("favorite").addEventListener("click", () => vscode.postMessage({ type: "favorite" }));
   $("deselect").addEventListener("click", deselect);
   $("emptyAction").addEventListener("click", () => vscode.postMessage({ type: "refresh" }));
 
@@ -436,6 +418,7 @@
         loaded = true;
         progress.hidden = true;
         icons = message.icons || [];
+        savedCount = message.savedCount || 0;
         popularCount = message.popularCount || 0;
         total = message.total || icons.length;
         search.placeholder = `Search ${total.toLocaleString()} symbols`;
@@ -449,12 +432,22 @@
       case "preview": {
         selectedName = message.name;
         currentCode = message.code || "";
+        const opening = detail.hidden;
         detail.hidden = false;
+        if (opening) requestAnimationFrame(() => grid.querySelector(".card.selected")?.scrollIntoView({ block: "nearest" }));
         showActions(message);
+        $("favorite").setAttribute("aria-pressed", String(!!message.favorite));
+        $("favorite").title = message.favorite ? "Remove from favorites" : "Add to favorites";
+        const status = message.needsImport ? "New" : "Installed";
+        const destination = message.destination
+          ? `${status} · ${message.backend}\n${message.destination}` : "";
         $("name").textContent = (message.name || "").replace(/_/g, " ");
-        $("meta").textContent = `${message.name} · U+${(message.codepoint || "").toUpperCase()}`;
+        $("name").title = `${message.name} · U+${(message.codepoint || "").toUpperCase()}`;
         $("code").textContent = currentCode;
-        $("code").title = currentCode;
+        $("code").title = destination ? `${currentCode} · ${destination}` : currentCode;
+        $("code").closest(".snippet").hidden = !currentCode;
+        insert.title = destination;
+        insert.setAttribute("aria-description", destination);
         $("copy").hidden = !currentCode;
         $("glyph").textContent = message.glyph || "?";
         break;

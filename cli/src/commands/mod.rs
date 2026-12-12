@@ -2,6 +2,7 @@ mod agent;
 mod bootstrap;
 mod cleanup;
 mod config;
+mod editor;
 mod flutter;
 mod import;
 mod index;
@@ -17,6 +18,21 @@ use crate::cli::{Command, FlutterApply, FlutterCommand, FlutterOptions, ProjectC
 
 pub fn run(command: Command) -> Result<()> {
     match command {
+        Command::Doctor { project, json } => editor::doctor(&project, json),
+        Command::Resolve {
+            name,
+            project,
+            style,
+            filled,
+            size,
+            json,
+        } => editor::resolve(&project, &name, style, filled, size, json),
+        Command::Glyphs {
+            codes,
+            style,
+            filled,
+            size,
+        } => editor::glyphs(codes, style, filled, size),
         Command::Flutter { command } => flutter::run(command),
         Command::Compose { command } => run_project(command, ProjectTarget::Compose),
         Command::Project(command) => run_project(command, ProjectTarget::Auto),
@@ -34,7 +50,7 @@ enum ProjectTarget {
 }
 
 fn run_project(command: ProjectCommand, target: ProjectTarget) -> Result<()> {
-    match command {
+    crate::core::files::transaction(|| match command {
         ProjectCommand::Scan {
             project,
             module,
@@ -162,8 +178,12 @@ fn run_project(command: ProjectCommand, target: ProjectTarget) -> Result<()> {
                 });
             }
             ensure!(
-                !json && names.is_empty() && mappings.is_empty(),
-                "--json, --only, and --map apply to Flutter migrations."
+                names.is_empty() && mappings.is_empty(),
+                "--only and --map apply to Flutter migrations."
+            );
+            ensure!(
+                !json || dry_run,
+                "Compose migration JSON requires --dry-run."
             );
             migrate::run(
                 project,
@@ -176,6 +196,7 @@ fn run_project(command: ProjectCommand, target: ProjectTarget) -> Result<()> {
                 default_style,
                 backend,
                 source.unwrap_or_default(),
+                json,
             )
         }
         ProjectCommand::Switch {
@@ -205,5 +226,5 @@ fn run_project(command: ProjectCommand, target: ProjectTarget) -> Result<()> {
             force,
             auto_yes,
         } => cleanup::run(project, apply, force, auto_yes),
-    }
+    })
 }

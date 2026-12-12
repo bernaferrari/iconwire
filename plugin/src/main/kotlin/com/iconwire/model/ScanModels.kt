@@ -4,6 +4,7 @@ data class ScanReport(
     val project: String = "",
     val deprecated_deps: List<DeprecatedDep> = emptyList(),
     val usages: List<IconUsage> = emptyList(),
+    val warnings: List<String> = emptyList(),
     val unique_icons: List<String> = emptyList(),
 )
 

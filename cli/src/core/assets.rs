@@ -102,19 +102,14 @@ pub fn ensure_assets_cached(refresh: bool) -> Result<usize> {
     Ok(index.icons.len())
 }
 
-pub fn install_for_usages(
+pub fn plan_entries(
     config: &Config,
-    project: &Path,
     usages: &[IconUsage],
     dry_run: bool,
 ) -> Result<Vec<IconEntry>> {
-    if !dry_run {
-        ensure_assets_cached(false)?;
-    }
-
     let codepoints = load_codepoints()?;
     let mut entries = Vec::new();
-    let mut styles_needed: HashSet<IconStyle> = HashSet::new();
+
     let mut seen: HashSet<(String, IconStyle, bool, bool)> = HashSet::new();
 
     for usage in usages {
@@ -132,8 +127,6 @@ pub fn install_for_usages(
         if !seen.insert(key) {
             continue;
         }
-
-        styles_needed.insert(style);
 
         let codepoint = if dry_run {
             codepoints
@@ -168,6 +161,21 @@ pub fn install_for_usages(
         });
     }
 
+    Ok(entries)
+}
+
+pub fn install_for_usages(
+    config: &Config,
+    project: &Path,
+    usages: &[IconUsage],
+    dry_run: bool,
+) -> Result<Vec<IconEntry>> {
+    if !dry_run {
+        ensure_assets_cached(false)?;
+    }
+
+    let mut entries = plan_entries(config, usages, dry_run)?;
+    let styles_needed: HashSet<_> = entries.iter().map(|entry| entry.style).collect();
     match config.output_mode {
         OutputMode::Vector => {
             let fetcher = Fetcher::new()?;

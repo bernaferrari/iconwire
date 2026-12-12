@@ -68,6 +68,11 @@ class IconApproveDialog(
         }
 
         fun show(project: Project, exportFile: File, fontMode: Boolean = true, filterIcon: String? = null): List<String>? {
+            val warnings = gson.fromJson(exportFile.readText(), ScanReport::class.java).warnings
+            if (warnings.isNotEmpty()) {
+                com.intellij.openapi.ui.Messages.showWarningDialog(project, warnings.joinToString("\n"), "Incomplete IconWire Scan")
+                return null
+            }
             val groups = loadGroups(exportFile, fontMode).filter { filterIcon == null || it.composeName.equals(filterIcon, ignoreCase = true) }
             if (groups.isEmpty()) return emptyList()
             val dialog = IconApproveDialog(project, groups)

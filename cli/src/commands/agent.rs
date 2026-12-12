@@ -65,7 +65,7 @@ pub fn manifest(project: &Path) -> Result<Value> {
             "scan": command(
                 vec!["iconwire".into(), "scan".into(), "--project".into(), root.clone(), "--json".into()],
                 false,
-                false,
+                true,
                 "Find deprecated icon usages and dependencies as JSON"
             ),
             "search": command(
@@ -73,6 +73,14 @@ pub fn manifest(project: &Path) -> Result<Value> {
                 false,
                 true,
                 "Resolve uncertain or misspelled Material Symbol names"
+            ),
+            "resolve_symbol": command(
+                vec!["iconwire".into(), "resolve".into(), "<icon>".into(), "--project".into(), root.clone(), "--json".into()],
+                false, false, "Return the generated Compose reference, import, file, backend and installation status"
+            ),
+            "preview_migration_json": command(
+                vec!["iconwire".into(), "migrate".into(), "--project".into(), root.clone(), "--dry-run".into(), "--json".into()],
+                false, true, "Return the Compose migration plan and warnings as JSON"
             ),
             "preview_import": command(
                 vec!["iconwire".into(), "import".into(), "<icon>".into(), "--project".into(), root.clone(), "--dry-run".into()],
@@ -89,7 +97,7 @@ pub fn manifest(project: &Path) -> Result<Value> {
             "preview_migration": command(
                 vec!["iconwire".into(), "migrate".into(), "--project".into(), root.clone(), "--dry-run".into()],
                 false,
-                false,
+                true,
                 "Preview the migration without writing files. Use --to vector, xml, or library for Compose Material Icons, or --from symbols with vector or xml for direct compose-icons references."
             ),
             "apply_migration": command(

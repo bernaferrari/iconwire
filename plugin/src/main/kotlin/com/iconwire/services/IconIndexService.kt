@@ -19,7 +19,11 @@ class IconIndexService {
     private var cachedIndex: SymbolIndex? = null
 
     companion object {
-        const val SEARCH_LIMIT = 200
+        fun ordered(entries: List<SymbolEntry>, saved: List<String>): List<SymbolEntry> {
+            val byName = entries.associateBy { it.name }
+            val first = (saved + ProjectConfig.popularIcons()).toSet()
+            return first.mapNotNull(byName::get) + entries.filterNot { it.name in first }
+        }
 
         fun getInstance(): IconIndexService =
             ApplicationManager.getApplication().getService(IconIndexService::class.java)
@@ -42,13 +46,17 @@ class IconIndexService {
         if (cacheFile.exists()) {
             try {
                 val index = gson.fromJson(cacheFile.readText(), SymbolIndexDto::class.java).toModel()
-                cachedIndex = index
-                return index
+                if (index.icons.any { it.codepoint.isNotBlank() }) {
+                    cachedIndex = index
+                    return index
+                }
             } catch (e: Exception) {
                 log.warn("Failed to read cached index", e)
             }
         }
-        return parseCodepointsFile(SymbolFontService.getInstance().ensureCodepoints())
+        return parseCodepointsFile(SymbolFontService.getInstance().ensureCodepoints()).also {
+            if (it.icons.isNotEmpty()) cachedIndex = it
+        }
     }
 
     fun totalIconCount(): Int = getIndex().icons.size
@@ -63,25 +71,13 @@ class IconIndexService {
         return index
     }
 
-    fun browseInitial(): List<SymbolEntry> {
+    fun search(query: String): List<SymbolEntry> {
         val all = getIndex().icons
-        if (all.isEmpty()) return fallbackIcons()
-        val popular = ProjectConfig.popularIcons()
-        val popularSet = popular.toSet()
-        val curated = all.filter { it.name in popularSet }
-        if (curated.isNotEmpty()) return curated
-        return all.take(48)
-    }
-
-    fun search(query: String, limit: Int = SEARCH_LIMIT): List<SymbolEntry> {
-        val q = query.trim().lowercase()
-        val all = getIndex().icons
-        if (q.isEmpty()) return browseInitial()
-        return IconSearch.rankAll(all, q) { it.name }.take(limit)
+        return if (query.isBlank()) all else IconSearch.rankAll(all, query.trim()) { it.name }
     }
 
     private fun parseCodepointsFile(file: File): SymbolIndex {
-        if (!file.exists()) return SymbolIndex(icons = fallbackIcons())
+        if (!file.exists()) return SymbolIndex(icons = emptyList())
         val icons = parseCodepoints(file.readLines())
         return SymbolIndex(
             version = 2,
@@ -89,11 +85,6 @@ class IconIndexService {
             icons = icons,
         )
     }
-
-    private fun fallbackIcons(): List<SymbolEntry> = listOf(
-        "home", "favorite", "search", "settings", "person", "menu",
-        "close", "arrow_back", "arrow_forward", "add", "delete", "edit",
-    ).map { SymbolEntry(name = it) }
 
     private fun indexCachePath(): File {
         return File(SymbolFontService.getInstance().cacheDir().parentFile, "symbols-index.json")

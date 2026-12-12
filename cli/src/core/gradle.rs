@@ -134,7 +134,7 @@ pub fn remove_deprecated_dep_scoped(
         let new_content = strip_deprecated_from_gradle(&content, &needle, &catalog_aliases);
         if new_content != content {
             if !dry_run {
-                fs::write(&path, &new_content)?;
+                crate::core::files::write_project_file(&path, &new_content)?;
             }
             modified.insert(path);
         }
@@ -148,7 +148,7 @@ pub fn remove_deprecated_dep_scoped(
         let new_content = strip_deprecated_from_version_catalog(&content, &needle);
         if new_content != content {
             if !dry_run {
-                fs::write(&catalog_path, &new_content)?;
+                crate::core::files::write_project_file(&catalog_path, &new_content)?;
             }
             modified.insert(catalog_path);
         }
@@ -195,13 +195,18 @@ pub fn sync_compose_icons_dependencies(
         }
     }
 
-    let mut new_content = lines.join("\n");
-    new_content.push('\n');
-    if new_content == content {
+    if lines.iter().map(String::as_str).eq(content.lines()) {
         return Ok(Vec::new());
     }
+    let newline = if content.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut new_content = lines.join(newline);
+    new_content.push_str(newline);
     if !dry_run {
-        fs::write(&path, new_content)?;
+        crate::core::files::write_project_file(&path, new_content)?;
     }
     Ok(vec![path])
 }
@@ -494,6 +499,22 @@ fn strip_deprecated_from_gradle(
 
     while idx < lines.len() {
         if line_references_deprecated(lines[idx], needle, catalog_aliases) {
+            // A line-based removal must never erase another declaration or an
+            // enclosing block. Leave compound Gradle statements for manual review.
+            let statement = lines[idx]
+                .split("//")
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .trim_end_matches(';');
+            if statement.contains(';')
+                || statement.matches('(').count() > 1
+                || statement.matches('{').count() != statement.matches('}').count()
+                || !line_references_deprecated(statement, needle, catalog_aliases)
+            {
+                idx += 1;
+                continue;
+            }
             if is_block_opener(lines[idx]) {
                 let end = find_block_end(&lines, idx);
                 for slot in remove.iter_mut().take(end + 1).skip(idx) {
@@ -634,10 +655,8 @@ pub fn has_legacy_icon_imports(
         .iter()
         .map(|c| (c.path.as_path(), c.new_content.as_str()))
         .collect();
-    for entry in WalkDir::new(root)
-        .into_iter()
-        .filter_map(|entry| entry.ok())
-    {
+    for entry in WalkDir::new(root) {
+        let entry = entry?;
         if entry.file_type().is_file()
             && matches!(
                 entry.path().extension().and_then(|e| e.to_str()),
@@ -648,7 +667,7 @@ pub fn has_legacy_icon_imports(
             let content = match projected.get(entry.path()) {
                 Some(text) => *text,
                 None => {
-                    disk = fs::read_to_string(entry.path())?;
+                    disk = crate::core::files::read_lossy(entry.path())?;
                     &disk
                 }
             };
@@ -708,6 +727,29 @@ mod tests {
     }
 
     #[test]
+    fn library_dependency_sync_keeps_crlf_and_skips_unchanged_files() {
+        let dir = tempdir().unwrap();
+        let module = dir.path().join("app");
+        fs::create_dir_all(&module).unwrap();
+        let build = module.join("build.gradle.kts");
+        let original = "dependencies {\r\n    implementation(\"a:b\")\r\n}";
+        fs::write(&build, original).unwrap();
+        let config = Config::for_test(Some(":app"), None);
+        sync_compose_icons_dependencies(dir.path(), &config, &[library_icon()], true, false)
+            .unwrap();
+        let installed = fs::read_to_string(&build).unwrap();
+        assert!(installed.contains("// iconwire: compose-icons\r\n"));
+        assert!(!installed.replace("\r\n", "").contains('\n'));
+
+        let untouched = "dependencies {\r\n    implementation(\"a:b\")\r\n}";
+        fs::write(&build, untouched).unwrap();
+        let changed =
+            sync_compose_icons_dependencies(dir.path(), &config, &[], false, false).unwrap();
+        assert!(changed.is_empty());
+        assert_eq!(fs::read_to_string(&build).unwrap(), untouched);
+    }
+
+    #[test]
     fn multiplatform_dependencies_do_not_fall_into_platform_blocks() {
         let script = r#"kotlin {
     sourceSets {
@@ -763,6 +805,21 @@ mod tests {
         assert_eq!(
             strip_deprecated_from_gradle(untouched, needle, &aliases),
             untouched
+        );
+    }
+
+    #[test]
+    fn retains_shared_lines_and_unrelated_calls_with_comments() {
+        let input = r#"dependencies { implementation("androidx.compose.material:material-icons-core"); implementation("keep:me") }
+    implementation("keep:me") // previously "androidx.compose.material:material-icons-core"
+"#;
+        assert_eq!(
+            strip_deprecated_from_gradle(
+                input,
+                "androidx.compose.material:material-icons-core",
+                &HashSet::new()
+            ),
+            input
         );
     }
 

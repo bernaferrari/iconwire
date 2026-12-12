@@ -242,7 +242,7 @@ pub fn finish_wiring(changes: &[FileChange], dry_run: bool) -> Result<()> {
             );
         }
         for change in changes {
-            std::fs::write(&change.path, &change.new_content)?;
+            crate::core::files::write_project_file(&change.path, &change.new_content)?;
         }
     }
     Ok(())

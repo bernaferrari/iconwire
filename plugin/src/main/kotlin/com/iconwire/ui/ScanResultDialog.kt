@@ -72,7 +72,14 @@ class ScanResultDialog(
         return JPanel(BorderLayout(JBUI.scale(0), JBUI.scale(8))).apply {
             add(JBLabel(summary), BorderLayout.NORTH)
             add(tabs, BorderLayout.CENTER)
-            if (report.usages.isEmpty() && rawOutput.isNotBlank()) {
+            if (report.warnings.isNotEmpty()) {
+                add(javax.swing.JTextArea("Incomplete scan\n" + report.warnings.joinToString("\n"), 4, 55).apply {
+                    isEditable = false
+                    lineWrap = true
+                    wrapStyleWord = true
+                    isOpaque = false
+                }.let { JBScrollPane(it) }, BorderLayout.SOUTH)
+            } else if (report.usages.isEmpty() && rawOutput.isNotBlank()) {
                 add(JBLabel("<html><small>${CliOutput.clean(rawOutput).take(500)}</small></html>"), BorderLayout.SOUTH)
             }
         }

@@ -1,4 +1,4 @@
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { IconWireCli } from "./cli";
@@ -51,14 +51,15 @@ function flutterSymbolInput(name: string, variant: FlutterVariant) {
   return { name, size, style: variant.style, filled: variant.filled };
 }
 
-export async function describeFlutterSymbol(root: string, name: string, variant: FlutterVariant): Promise<string> {
+export async function describeFlutterSymbol(root: string, name: string, variant: FlutterVariant) {
   const result = await flutterCommand<unknown>(new IconWireCli(root), ["editor"], {
     ...flutterSymbolInput(name, variant), describe: true,
   });
   if (typeof result !== "object" || result === null || !("code" in result) || typeof result.code !== "string") {
     throw new Error("The IconWire CLI did not return a Flutter icon name.");
   }
-  return result.code;
+  const destination = "icon_file" in result && typeof result.icon_file === "string" ? result.icon_file : undefined;
+  return { code: result.code, destination, backend: "Dart", needsImport: destination ? !existsSync(path.join(root, destination)) : undefined };
 }
 
 interface FlutterUsage {

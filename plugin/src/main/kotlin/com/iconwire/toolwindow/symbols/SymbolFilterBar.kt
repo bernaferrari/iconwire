@@ -1,71 +1,52 @@
 package com.iconwire.toolwindow.symbols
 
 import com.iconwire.model.IconStyle
-import com.intellij.icons.AllIcons
-import com.intellij.ui.components.JBLabel
-import com.intellij.ui.components.JBPanel
+import com.intellij.ui.components.DropDownLink
+import com.intellij.ui.components.JBCheckBox
 import com.intellij.util.ui.JBUI
-import java.awt.Dimension
-import java.awt.GridBagConstraints
-import java.awt.GridBagLayout
-import java.awt.Insets
-import javax.swing.JButton
-import javax.swing.JCheckBox
-import javax.swing.JComboBox
+import javax.swing.Box
+import javax.swing.BoxLayout
 import javax.swing.JPanel
-import javax.swing.JSpinner
-import javax.swing.SpinnerNumberModel
 
-class SymbolFilterBar(
-    defaultStyle: String,
-    defaultSize: Int,
-    preferFilled: Boolean,
-) : JBPanel<SymbolFilterBar>(GridBagLayout()) {
-    val styleCombo = JComboBox(IconStyle.entries.map { it.label }.toTypedArray())
-    val filledCheck = JCheckBox("Filled").apply {
-        toolTipText = "Uses the Material Symbols FILL axis in the generated icon (preview is approximate)"
+enum class BrowserView(val label: String) {
+    GRID("Grid with Names"), COMPACT("Icons Only"), LIST("List")
+}
+
+/** Follow the current IDE look and feel, including its popup selection and keyboard handling. */
+class SymbolFilterBar(defaultStyle: String, defaultSize: Int, preferFilled: Boolean) : JPanel() {
+    var onVariant: () -> Unit = {}
+    var onView: (BrowserView) -> Unit = {}
+    var onRefresh: () -> Unit = {}
+    var view = BrowserView.COMPACT
+    var style = IconStyle.fromLabel(defaultStyle)
+        private set
+    var sizeDp = defaultSize.coerceIn(20, 48)
+        private set
+
+    val styleButton = DropDownLink(style.label, IconStyle.entries.map { it.label }) { value ->
+        style = IconStyle.fromLabel(value)
+        onVariant()
+    }.apply { toolTipText = "Symbol style" }
+    val fill = JBCheckBox("Fill", preferFilled).apply {
+        isOpaque = false
+        toolTipText = "Use the filled variant"
+        addActionListener { onVariant() }
     }
-    val sizeSpinner = JSpinner(SpinnerNumberModel(defaultSize, 20, 48, 4))
-    val refreshBtn = JButton("Refresh", AllIcons.Actions.Refresh)
-    val gridToggle = JButton("Grid", AllIcons.Graph.Layout)
-
+    val sizeButton = DropDownLink(
+        "$sizeDp dp", ((20..48 step 4).toList() + sizeDp).distinct().sorted().map { "$it dp" },
+    ) { value ->
+        sizeDp = value.substringBefore(' ').toInt()
+        onVariant()
+    }.apply { toolTipText = "Optical size" }
     init {
         isOpaque = false
-        filledCheck.isSelected = preferFilled
-        styleCombo.selectedItem = defaultStyle
-
-        val gbc = GridBagConstraints().apply {
-            anchor = GridBagConstraints.WEST
-            insets = JBUI.insetsRight(8)
-        }
-
-        gbc.gridx = 0
-        add(JBLabel("Style"), gbc)
-        gbc.gridx = 1
-        styleCombo.preferredSize = Dimension(JBUI.scale(110), styleCombo.preferredSize.height)
-        add(styleCombo, gbc)
-
-        gbc.gridx = 2
-        add(filledCheck, gbc)
-
-        gbc.gridx = 3
-        add(JBLabel("Size"), gbc)
-        gbc.gridx = 4
-        sizeSpinner.preferredSize = Dimension(JBUI.scale(64), sizeSpinner.preferredSize.height)
-        add(sizeSpinner, gbc)
-
-        gbc.gridx = 5
-        gbc.weightx = 1.0
-        add(JPanel().apply { isOpaque = false }, gbc)
-
-        gbc.gridx = 6
-        gbc.weightx = 0.0
-        gridToggle.isFocusable = false
-        add(gridToggle, gbc)
-
-        gbc.gridx = 7
-        gbc.insets = Insets(0, 0, 0, 0)
-        refreshBtn.isFocusable = false
-        add(refreshBtn, gbc)
+        layout = BoxLayout(this, BoxLayout.X_AXIS)
+        border = JBUI.Borders.empty(4, 5, 5, 5)
+        add(styleButton)
+        add(Box.createHorizontalStrut(JBUI.scale(12)))
+        add(sizeButton)
+        add(Box.createHorizontalStrut(JBUI.scale(10)))
+        add(Box.createHorizontalGlue())
+        add(fill)
     }
 }

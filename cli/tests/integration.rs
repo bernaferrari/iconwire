@@ -951,3 +951,169 @@ fn offline_apply_uses_the_cache_and_fails_cleanly_without_it() {
     let generated = fs::read_to_string(root.join("app/icons/OutlinedHome.kt")).unwrap();
     assert!(generated.contains("moveTo(1f, 2f)"));
 }
+
+#[test]
+fn star_import_scan_warns_without_symbol_names_and_matches_with_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let source_dir = root.join("app/src/main/kotlin/com/example");
+    fs::create_dir_all(&source_dir).unwrap();
+    fs::write(root.join("iconwire.toml"), "module = \":app\"\n").unwrap();
+    fs::write(
+        root.join("app/build.gradle.kts"),
+        "android { namespace = \"com.example\" }\n",
+    )
+    .unwrap();
+    fs::write(
+        source_dir.join("Screen.kt"),
+        "package com.example\n\nimport androidx.compose.material.icons.outlined.*\n\nfun screen() { Icon(Settings, contentDescription = null) }\n",
+    )
+    .unwrap();
+    let cache = root.join("cache");
+    let offline_scan = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_iconwire"))
+            .args(["--offline", "scan", "--json", "--project"])
+            .arg(root)
+            .env("ICONWIRE_CACHE_DIR", &cache)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (report, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+
+    // Cold cache and no network: the scan says what it could not check instead of
+    // reporting a clean project.
+    let (report, stderr) = offline_scan();
+    assert_eq!(report["usages"].as_array().unwrap().len(), 0);
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].as_str().unwrap().contains("star import"));
+    assert!(warnings[0].as_str().unwrap().contains("Offline mode"));
+    assert!(stderr.contains("Warning:"));
+
+    // With the names cached, the same scan finds the icon and has nothing to warn about.
+    fs::create_dir_all(cache.join("fonts")).unwrap();
+    fs::write(cache.join("fonts/codepoints.txt"), "settings e8b8\n").unwrap();
+    let (report, stderr) = offline_scan();
+    let usages = report["usages"].as_array().unwrap();
+    assert_eq!(usages.len(), 1);
+    assert_eq!(usages[0]["compose_name"], "Settings");
+    assert!(report["warnings"].as_array().unwrap().is_empty());
+    assert!(!stderr.contains("Warning:"));
+}
+
+#[test]
+fn dependency_only_migration_previews_checks_git_and_respects_remaining_imports() {
+    let temp = dirty_compose_project();
+    let root = temp.path();
+    let source = root.join("app/src/main/kotlin/com/example/Screen.kt");
+    let build = root.join("app/build.gradle.kts");
+    let original = fs::read_to_string(&build).unwrap();
+    fs::write(
+        &build,
+        format!("{original}dependencies {{ implementation(\"com.mikepenz:iconics:1.0\") }}\n"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_iconwire"))
+            .env("ICONWIRE_CACHE_DIR", root.join("cache"))
+            .args(["--offline", "migrate", "--project"])
+            .arg(root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::write(&source, "import androidx.compose.material.icons.Icons\n").unwrap();
+    let plan = || {
+        let output = run(&["--dry-run", "--json"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(plan()["dependency_removals"], serde_json::json!([]));
+    fs::write(&source, "package example\n").unwrap();
+    assert_eq!(plan()["dependency_removals"].as_array().unwrap().len(), 1);
+    assert!(!run(&["--auto-yes"]).status.success());
+    assert!(fs::read_to_string(&build)
+        .unwrap()
+        .contains("material-icons-extended"));
+    run_git(root, &["add", "."]);
+    run_git(root, &["commit", "-qm", "already migrated"]);
+    assert!(run(&["--auto-yes"]).status.success());
+    assert!(!fs::read_to_string(&build)
+        .unwrap()
+        .contains("material-icons-extended"));
+    assert!(fs::read_to_string(&build)
+        .unwrap()
+        .contains("com.mikepenz:iconics"));
+    assert_eq!(plan()["writes"], serde_json::json!([]));
+}
+
+#[test]
+fn structured_preview_and_editor_lookup_do_not_modify_project() {
+    let root = fixture_project();
+    let json = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_iconwire"))
+            .args(args)
+            .args(["--offline", "--json", "--project"])
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let preview = json(&["migrate", "--dry-run"]);
+    assert_eq!(preview["usages"].as_array().unwrap().len(), 8);
+    assert!(!preview["changes"].as_array().unwrap().is_empty());
+    assert_eq!(preview["dependency_removals"].as_array().unwrap().len(), 2);
+    let symbol = json(&["resolve", "home", "--style", "rounded", "--filled"]);
+    assert_eq!(symbol["code"], "RoundedFilledHome");
+    assert_eq!(
+        symbol["import"],
+        "import com.example.icons.ui.icons.RoundedFilledHome"
+    );
+    assert!(!symbol["exists"].as_bool().unwrap());
+    assert_eq!(json(&["doctor"])["kind"], "compose");
+}
+
+#[cfg(unix)]
+#[test]
+fn offline_flutter_helper_never_runs_an_online_pub_get() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dart = root.join("dart");
+    fs::write(
+        root.join("pubspec.yaml"),
+        "name: demo\ndependencies:\n  flutter:\n    sdk: flutter\n",
+    )
+    .unwrap();
+    fs::write(&dart,"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 3.11; exit 0; fi\necho \"$@\" > \"$ARGS_FILE\"\nexit 1\n").unwrap();
+    fs::set_permissions(&dart, fs::Permissions::from_mode(0o755)).unwrap();
+    let args = root.join("args");
+    let result = Command::new(env!("CARGO_BIN_EXE_iconwire"))
+        .env("ICONWIRE_DART", &dart)
+        .env("ARGS_FILE", &args)
+        .env("ICONWIRE_CACHE_DIR", root.join("cache"))
+        .args(["--offline", "scan", "--json", "--project"])
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert_eq!(
+        fs::read_to_string(args).unwrap().trim(),
+        "pub get --enforce-lockfile --offline"
+    );
+}

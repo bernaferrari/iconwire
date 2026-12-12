@@ -154,7 +154,7 @@ pub fn install_font_to_project(
     }
 
     let dest = font_dir.join(project_font_filename(style));
-    fs::copy(&cached, &dest)?;
+    crate::core::files::write_project_file(&dest, fs::read(cached)?)?;
     Ok(dest)
 }
 

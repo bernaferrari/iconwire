@@ -361,13 +361,16 @@ fn tool_dir() -> Result<PathBuf> {
                 persist(&target, contents.as_bytes())?;
             }
         }
-        let result = dart()
+        let mut pub_get = dart();
+        pub_get
             .current_dir(&directory)
-            .args(["pub", "get", "--enforce-lockfile"])
-            .output()
-            .context(
-                "Cannot run Dart. Put your Flutter SDK/bin directory on PATH or set ICONWIRE_DART.",
-            )?;
+            .args(["pub", "get", "--enforce-lockfile"]);
+        if crate::core::network::is_offline() {
+            pub_get.arg("--offline");
+        }
+        let result = pub_get.output().context(
+            "Cannot run Dart. Put your Flutter SDK/bin directory on PATH or set ICONWIRE_DART.",
+        )?;
         ensure!(
             result.status.success(),
             "Could not prepare the IconWire Dart analyzer:\n{}",

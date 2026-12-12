@@ -5,7 +5,6 @@ import com.iconwire.services.CliService
 import com.iconwire.services.PsiIconService
 import com.iconwire.services.IconIndexService
 import com.iconwire.services.ProjectService
-import com.iconwire.services.SymbolSelectionService
 import com.iconwire.ui.IconApproveDialog
 import com.iconwire.ui.ScanResultDialog
 import com.iconwire.util.CliOutput
@@ -15,9 +14,7 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
-import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileEditor.FileDocumentManager
-import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.ui.Messages
@@ -269,21 +266,9 @@ class OpenToolWindowAction : AnAction() {
 class InsertAtCursorAction : AnAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val editor = FileEditorManager.getInstance(project).selectedTextEditor
-        val selection = SymbolSelectionService.getInstance(project)
-        val entry = selection.lastEntry
-
-        if (editor != null && entry != null) {
-            val projectService = ProjectService.getInstance(project)
-            val filter = selection.lastFilter
-            val code = projectService.insertCode(entry.name, filter.style, filter.filled, filter.size)
-            WriteCommandAction.runWriteCommandAction(project) {
-                projectService.insertAtCursor(editor, code)
-            }
-            return
-        }
-
-        OpenToolWindowAction().actionPerformed(e)
+        val window = ToolWindowManager.getInstance(project).getToolWindow("Material Symbols") ?: return
+        val panel = window.contentManager.selectedContent?.component as? com.iconwire.toolwindow.SymbolsPanel
+        if (panel == null || !panel.insertSelection()) window.show()
     }
 
     override fun update(e: AnActionEvent) {

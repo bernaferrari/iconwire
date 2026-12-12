@@ -129,6 +129,12 @@ data class ProjectConfig(
             "arrow_back", "arrow_forward", "check", "info", "warning",
             "notifications", "mail", "calendar_today", "photo_camera",
             "visibility", "lock", "logout", "download", "upload",
+            "folder", "image", "attach_file", "link", "content_copy", "save",
+            "bookmark", "schedule", "history", "event", "call", "chat",
+            "send", "location_on", "map", "navigation", "directions_car", "flight",
+            "play_arrow", "pause", "volume_up", "mic", "headphones", "videocam",
+            "shopping_cart", "shopping_bag", "payments", "credit_card", "receipt", "store",
+            "tune", "filter_list", "sort", "refresh", "more_vert", "more_horiz",
         )
 
         fun popularIcons(): List<String> = POPULAR_ICONS

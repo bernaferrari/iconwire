@@ -13,6 +13,7 @@ pub mod apply;
 pub mod assets;
 pub mod compose_icons;
 pub mod fetcher;
+pub mod files;
 pub mod font;
 pub mod git;
 pub mod glyph;

@@ -105,8 +105,7 @@ impl Fetcher {
         let xml = self.fetch_vector_drawable(icon_name, style, filled, size)?;
         let cleaned = clean_vector_drawable(&xml);
         let out_path = drawable_dir.join(format!("{drawable_name}.xml"));
-        fs::write(&out_path, &cleaned)
-            .with_context(|| format!("Failed to write {}", out_path.display()))?;
+        crate::core::files::write_project_file(&out_path, &cleaned)?;
         Ok(out_path)
     }
 }
@@ -177,7 +176,7 @@ pub fn enable_vector_auto_mirroring(path: &Path) -> Result<()> {
         return Ok(());
     }
     let updated = content.replacen("<vector ", "<vector android:autoMirrored=\"true\"\n    ", 1);
-    fs::write(path, updated).with_context(|| format!("Failed to write {}", path.display()))
+    crate::core::files::write_project_file(path, updated)
 }
 
 fn clean_vector_drawable(xml: &str) -> String {
