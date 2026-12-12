@@ -1,106 +1,142 @@
+<h1 align="center"><img src="vscode/media/iconwire.png" width="32" alt=""> IconWire</h1>
+
 <p align="center">
-  <img src="docs/images/banner.png" alt="IconWire: Material Symbols, wired into your code. A migrate preview turns Icon(Icons.Outlined.Settings) into Icon(OutlinedSettings) in Jetpack Compose and Icon(Icons.home) into HomeIcon() in Flutter, with no new dependencies." width="100%">
+  <strong>Material Symbols as source code for Flutter, Jetpack Compose, and Compose Multiplatform.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/bernaferrari/iconwire/releases/latest"><b>Download</b></a> ·
-  <a href="vscode/README.md">VS Code</a> ·
+  <a href="#install">Install</a> ·
   <a href="plugin/README.md">Android Studio</a> ·
-  <a href="#install">CLI</a> ·
+  <a href="vscode/README.md">VS Code</a> ·
+  <a href="#add-an-icon">CLI quickstart</a> ·
+  <a href="#migrate-existing-icons">Migration</a> ·
   <a href="#use-iconwire-with-a-coding-agent">Coding agents</a>
 </p>
 
-# IconWire
+Search 4,300+ symbols and insert one at your cursor, or migrate an app full of `Icons.*` references. By default, IconWire generates a Dart widget or Kotlin `ImageVector` for each symbol you use. Commit the files with your app. You don’t need an icon font, an extra icon library, or IconWire at runtime.
 
-Find any of the 4,300+ Material Symbols, add it to your Flutter or Compose app as code you own, and migrate old `Icons.*` references.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/editors-dark.png">
+    <img src="docs/images/editors-light.png" width="760" alt="Android Studio’s icon gallery with Favorite selected, beside VS Code search results for arrow with Rounded Arrow Forward ready to insert.">
+  </picture>
+</p>
 
-- **Icons live in your repo.** One small vector file per icon, with no icon font or icon library required.
-- **Preview changes.** Use `--dry-run` to review edits before applying them from a clean Git worktree.
-- **Works where you do:** VS Code, Android Studio, the terminal, or a coding agent.
+## Install
 
-![How it works: 1. Find: typo-tolerant search with real names, shown searching "arrow". 2. Preview: iconwire migrate --dry-run lists each replacement, such as Icons.Outlined.Settings to OutlinedSettings. 3. Apply: one Kotlin file per icon is generated in ui/icons, references are rewritten, and deprecated icon dependencies are removed from build.gradle.kts.](docs/images/how-it-works.png)
+[Download the latest release](https://github.com/bernaferrari/iconwire/releases/latest). Pick the tools you use.
+
+| Tool | Works with | Installation |
+| --- | --- | --- |
+| [Android Studio](plugin/README.md) | Compose | Open **Settings → Plugins → ⚙ → Install Plugin from Disk** and select the plugin ZIP. |
+| [VS Code](vscode/README.md) | Flutter and Compose | Run **Extensions: Install from VSIX…** and select `iconwire-vscode.vsix`. |
+| CLI | Flutter and Compose | Download the binary for your platform, rename it to `iconwire` (`iconwire.exe` on Windows), and put it on your `PATH`. On macOS and Linux, run `chmod +x iconwire` first. |
+
+> **Using v0.0.1?** Install the CLI alongside either editor extension. The screenshots show the development version on `main`, where the release workflow now bundles the CLI. To try those changes today, build the CLI and your editor extension from the same checkout.
+
+<details>
+<summary>Build from source</summary>
+
+From the repository root, install the CLI with stable Rust.
+
+```sh
+cargo install --locked --path cli
+iconwire --version
+```
+
+Then follow the [Android Studio build instructions](plugin/README.md#build-from-source) or [VS Code build instructions](vscode/README.md#build-from-source). If your editor can’t find the CLI, set its full path in the IconWire settings.
+
+</details>
 
 ## Add an icon
 
-Run the same commands from your Flutter package root or Compose Gradle project root. Use `--project <path>` to target a different root.
+Open your Gradle project or Flutter package. For Flutter, use Dart 3.11 or newer and run `flutter pub get` first.
+
+**In an editor**, open **Material Symbols** in Android Studio or **IconWire** in VS Code. Search for `home`, choose a variant, then use the insert button. IconWire adds the import and inserts the reference at your cursor.
+
+**In a terminal**, run these commands from the project root. The CLI generates files and leaves placement in your UI to you.
 
 ```sh
+iconwire search "arrow back"
 iconwire import home --dry-run
 ```
 
-Review the generated file in the preview, then apply with `iconwire import home --auto-yes` from a clean Git worktree.
-
-IconWire detects Flutter from the SDK dependency in `pubspec.yaml`. To select a platform explicitly, use either command below.
-
-```sh
-iconwire flutter import home --dry-run
-iconwire compose import home --dry-run
-```
-
-Both prefixes also support `scan`, `migrate`, and `config`.
+Review the destination, then run `iconwire import home --auto-yes` from a clean Git worktree. Use `--project <path>` to target another root.
 
 ### Flutter
 
-Use Dart 3.11 or later. The import creates `lib/iconwire/home.dart` with a `HomeIcon` widget. It accepts `size` and `color` and follows `IconTheme`. [Flutter guide →](docs/flutter.md)
+From `lib/main.dart`, import the generated widget. It inherits size and color from `IconTheme` and accepts explicit overrides.
 
 ```dart
 import 'iconwire/home.dart';
 
-const HomeIcon()
+// Inside a widget tree
+const HomeIcon(size: 24, semanticLabel: 'Home')
 ```
+
+The first import also creates `lib/iconwire/symbol_icon.dart`, shared by all generated widgets. [Flutter guide](docs/flutter.md)
 
 ### Jetpack Compose and Compose Multiplatform
 
-The import creates `ui/icons/OutlinedHome.kt` in your Kotlin source set. Compose uses `ImageVector` by default. Use `--xml` or `--library` to choose another backend, or `iconwire compose switch` to change it later. [Compose guide →](docs/compose.md)
+Use the generated vector in a Compose `Icon`. The package below assumes the namespace `com.example` and the default `ui/icons` folder.
 
 ```kotlin
 import com.example.ui.icons.OutlinedHome
 
+// Inside a composable
 Icon(OutlinedHome, contentDescription = "Home")
 ```
 
-### In your editor
-
-Open the IconWire panel in [VS Code](vscode/README.md) or [Android Studio](plugin/README.md), search, and insert. IconWire writes the icon file and adds the import.
-
-<p align="center">
-  <img src="vscode/images/symbol-browser.png" alt="The IconWire symbol browser in VS Code, dark and light themes: icons labelled with readable names, search matches highlighted, and a details panel with Insert Icon." width="680">
-</p>
+Use `--filled` for a filled variant, `--style rounded` or `--style sharp` for a different style, and `--size` for optical size. Compose also supports [Android XML and compose-icons](docs/compose.md#choose-an-output-mode).
 
 ## Migrate existing icons
 
-From your project root, scan for icon references and preview the migration. For Flutter, run `flutter pub get` first.
+Start with a scan and preview. Neither command edits your project.
 
 ```sh
 iconwire scan
 iconwire migrate --dry-run
 ```
 
-Review the preview, then replace `--dry-run` with `--auto-yes` to apply from a clean Git worktree. In VS Code or Android Studio, use **Migrate Icons…** from the IconWire settings.
-
-| From | To |
+| Existing code | Default migration |
 | --- | --- |
-| Flutter `Icons.*`, or `Symbols.*` from `material_symbols_icons` | Individual Dart files |
-| Compose Material Icons | Kotlin vectors, Android drawable XML, or `compose-icons` |
-| `compose-icons` Material Symbols | Kotlin vectors or Android drawable XML |
-| Icons IconWire already generated | Any other Compose backend |
+| Flutter `Icon(Icons.home)` | `HomeIcon()` with a relative Dart import |
+| Compose `Icon(Icons.Outlined.Settings, …)` | `Icon(OutlinedSettings, …)` with a local Kotlin import |
 
-The guides cover what the migration rewrites and what needs a manual look: [Flutter](docs/flutter.md#migrate-existing-references) · [Compose](docs/compose.md#migrate-material-icons).
+Check the proposed replacements, skipped references, and dependency removals. Resolve scan warnings before applying. Once the preview looks right and Git is clean, run `iconwire migrate --auto-yes`, review `git diff`, and run your app’s tests.
 
-## Install
+- [Flutter migrations](docs/flutter.md#migrate-existing-references) also cover `Symbols.*` from `material_symbols_icons`.
+- [Compose migrations](docs/compose.md#migrate-material-icons) cover deprecated Material Icons. You can also [move compose-icons references into your project](docs/compose.md#move-material-symbols-into-your-project) or [switch an existing IconWire backend](docs/compose.md#switch-the-backend).
 
-Download the CLI, the VS Code extension, and the Android Studio plugin from the [latest release](https://github.com/bernaferrari/iconwire/releases/latest).
+<details>
+<summary>Try a preview on the included Compose sample</summary>
 
-IconWire downloads each icon once and caches it in your user cache directory (set `ICONWIRE_CACHE_DIR` to move it). For CI runners or machines without network access, pass `--offline` or set `ICONWIRE_OFFLINE=1`. IconWire then uses only cached files and stops before writing anything if one is missing.
+From this repository’s root, run the following command with the CLI built from `main`.
+
+```sh
+iconwire migrate --project fixtures/sample-compose-app --dry-run
+```
+
+The [sample](fixtures/sample-compose-app) contains eight references to six distinct icons. The preview shows how filled and outlined variants become separate files and identifies two deprecated Gradle dependencies.
+
+</details>
+
+## Project setup and offline use
+
+IconWire detects Flutter from the SDK dependency in `pubspec.yaml`. In a mixed repository, select the target explicitly with `iconwire flutter scan` or `iconwire compose scan`. Use [iconwire.toml](iconwire.toml.example) to configure the Compose module, output folder, or symbol mappings.
+
+Run `iconwire index` online to cache the catalog and fonts. Exercise the commands you plan to use while connected so any additional assets and Dart packages are cached. Use `--offline` or `ICONWIRE_OFFLINE=1` to prevent downloads. Set `ICONWIRE_CACHE_DIR` to choose the cache location.
+
+On `main`, `iconwire doctor --project .` checks project setup, Git status, and cache readiness without downloading anything.
 
 ## Use IconWire with a coding agent
 
-`iconwire agent --project .` prints JSON describing your project and the exact commands to preview and apply changes. Install the bundled skill with `./scripts/install-agent-skill.sh`. [Agent skill](skills/iconwire/SKILL.md) · [CLI JSON contract](skills/iconwire/references/cli-contract.md)
+Run `iconwire agent --project .` for a JSON description of the project and supported commands. From a checkout, run `./scripts/install-agent-skill.sh` to install the [IconWire skill](skills/iconwire/SKILL.md) for Codex. The [CLI contract](skills/iconwire/references/cli-contract.md) documents scan results, warnings, and structured migration previews.
 
 ## Contribute
 
-See [development and release packaging](docs/development.md), the [changelog](CHANGELOG.md), and the [stability policy](docs/stability.md). When reporting a bug, include your CLI version, editor or SDK version, and a small example. [Open an issue](https://github.com/bernaferrari/iconwire/issues)
+[Development and testing](docs/development.md) · [Changelog](CHANGELOG.md) · [Stability policy](docs/stability.md) · [Report an issue](https://github.com/bernaferrari/iconwire/issues)
 
 ## License
 
-IconWire is [MIT](LICENSE). Material Symbols are Apache 2.0 ([license](cli/flutter_support/MATERIAL_SYMBOLS_LICENSE)).
+IconWire is [MIT licensed](LICENSE). Material Symbols are licensed under [Apache 2.0](cli/flutter_support/MATERIAL_SYMBOLS_LICENSE).

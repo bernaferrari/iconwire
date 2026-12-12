@@ -8,6 +8,9 @@
 | Resolved config | `iconwire config --project <root>` | No |
 | Scan | `iconwire scan --project <root> --json` | No |
 | Symbol search | `iconwire search <query> --json` | No |
+| Setup checks | `iconwire doctor --project <root> --json` | No |
+| Compose insertion | `iconwire resolve <name> --project <root> --json` | No |
+| Migration plan | `iconwire migrate --project <root> --dry-run --json` | No |
 | Migration preview | `iconwire migrate --project <root> --dry-run` | No |
 | Safe migration | `iconwire migrate --project <root> --auto-yes` | Yes |
 | Backend switch preview | `iconwire switch <vector\|xml\|library> --project <root> --dry-run` | No |
@@ -38,8 +41,15 @@ The scan object contains:
 - `unique_icons`: distinct Compose icon names.
 - `deprecated_deps`: dependency coordinates within the migration scope, with source file and line.
 - `out_of_scope_deprecated_deps`: dependencies in other modules and shared catalog declarations preserved by module-scoped migration.
+- `warnings`: reasons the scan may have missed usages, also printed to stderr. For example, icons used through a Material star import cannot be matched when the Material Symbol names are not cached and cannot be downloaded (such as with `--offline`).
 
-Do not infer success from `unique_icons` alone. A completed migration requires both `usages` and `deprecated_deps` to be empty.
+Do not infer success from `unique_icons` alone. A completed migration requires `usages` and `deprecated_deps` to be empty and no `warnings`.
+
+## Compose migration plan
+
+Use `migrate --dry-run --json` for a structured preview. Schema 1 includes `usages`, `warnings`, `output_mode`, source `changes` with replacement locations and projected text, potential `writes`, `deletes`, `dependency_removals`, and `out_of_scope_deprecated_deps`. Generated files can appear in `writes` even when downloaded content will match the existing file. Resolve warnings before applying. A project with no remaining icon references can still have removable dependencies.
+
+Compose operations restore files in reverse order after a write failure. Files changed concurrently are left alone and reported. This recovery covers returned errors during the current process. Keep the Git check for process interruptions.
 
 ## Safety and failures
 

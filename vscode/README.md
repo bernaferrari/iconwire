@@ -1,26 +1,22 @@
 # IconWire for VS Code
 
-**Find any of the 4,300+ Material Symbols, drop it into your Flutter or Compose code, and migrate old `Icons.*` usages — without leaving the editor.**
+Search Material Symbols, insert a Dart widget or Kotlin reference, and preview migrations from `Icons.*`. The browser supports Flutter, Jetpack Compose, and Compose Multiplatform.
 
 ![The IconWire symbol browser in dark and light themes. Left: the Popular section with Favorite selected and Fill on, showing the code it inserts and the Insert Icon action. Right: a search for "arrow" in the Rounded style, with the matching part of each name highlighted and Arrow Forward selected.](images/symbol-browser.png)
 
-- **Browse and search** every Material Symbol in Outlined, Rounded, or Sharp, with Fill and optical size, right in the sidebar. Tiles show readable names with search matches highlighted. Select a tile to see its exact identifier.
-- **Insert in one click.** IconWire writes the icon reference at your cursor and adds the import for you.
-- **Add icons on demand.** Flutter gets one small Dart file per icon, holding the outline extracted from the Material Symbols font; Compose gets the icon generated in the backend you configured (local Kotlin vectors, Android drawable XML, or `compose-icons`).
-- **Migrate safely.** Preview every change in the Output panel before anything is written, and apply only on a clean Git worktree.
-- **Catch stragglers.** Deprecated `Icons.*` usages are flagged as you save, each with a Quick Fix.
+> This guide shows the development version on `main`. To try the updated browser before the next release, [build the extension from source](#build-from-source).
 
 ## Requirements
 
-- The [`iconwire` CLI](https://github.com/bernaferrari/iconwire#install) on your `PATH` (or set `iconwire.cliPath`).
+- For v0.0.1 or a source build, put the [`iconwire` CLI](https://github.com/bernaferrari/iconwire#install) on your `PATH` or set `iconwire.cliPath`. The release workflow on `main` bundles the CLI in the VSIX.
 - **Flutter:** a Flutter SDK with Dart 3.11 or later, and `dart` on the extension host's `PATH`.
 - **Compose:** nothing extra. To choose the module or icons folder, add an `iconwire.toml` at your Gradle project root (copy [`iconwire.toml.example`](https://github.com/bernaferrari/iconwire/blob/main/iconwire.toml.example)).
-- Git. IconWire only changes project files when the worktree is clean, so every change is easy to review and undo.
+- Git with a clean worktree when generating new icons or applying a migration.
 
 ## Getting started
 
-1. Download the CLI and `iconwire-vscode.vsix` from the [latest release](https://github.com/bernaferrari/iconwire/releases/latest). Add the CLI to your `PATH` and check it with `iconwire --version`.
-2. Install the extension: **Extensions → ⋯ → Install from VSIX…** and pick `iconwire-vscode.vsix`, or run:
+1. Download `iconwire-vscode.vsix` from the [latest release](https://github.com/bernaferrari/iconwire/releases/latest).
+2. Choose **Extensions → ⋯ → Install from VSIX…** and select the downloaded file. You can also install it from your terminal.
 
    ```sh
    code --install-extension iconwire-vscode.vsix
@@ -31,21 +27,21 @@
 
 ## Using the symbol browser
 
-Type to search. Results are ranked by how well the name matches, and the matching part of each name is highlighted. Small typos are forgiven (`serach` finds `search`), and common synonyms work too (`heart` finds `favorite`, `user` finds `person`). With an empty search, the **Popular** icons come first, followed by the full catalog.
+Type to search. Results are ranked by how well the name matches, and the matching part of each name is highlighted. Small typos are forgiven (`serach` finds `search`), and common synonyms work too (`heart` finds `favorite`, `user` finds `person`). Clear the search to see favorites and recent inserts, then popular icons and the full catalog.
 
-Each icon is labelled with its real identifier, such as `arrow_back_ios`, so you can learn the naming patterns and guess the next one. Prefer a denser grid? Use the layout switch at the right of the toolbar to show icons only; the choice is saved in the `iconwire.showNames` setting.
+Use the grid button at the right of the toolbar to hide or show names. IconWire remembers your choice in `iconwire.showNames`.
 
 Pick a style (**Outlined**, **Rounded**, **Sharp**), toggle **Fill**, and choose an **Optical size**. Optical size tunes the glyph's stroke and detail for the size it will be shown at — it doesn't set the rendered size, which you still control in your app code.
 
-Select an icon to open its details: a large preview, its codepoint, and the exact code IconWire will insert, with a button to copy it. Then:
+Select an icon to preview it and copy its code. Click the star to save it as a favorite. Hover over the name to see the identifier and Unicode codepoint, or over the code to see the destination file when available.
 
 | Button | What it does |
 | --- | --- |
-| **Insert Icon** | Inserts the icon at the cursor in the active Dart or Kotlin file. |
-| **Add and insert** | Generates a missing Kotlin symbol and inserts it into the active project. |
+| **Insert icon** | Inserts the icon at the cursor in the active Dart or Kotlin file. |
+| **Add & insert** | Generates a missing Kotlin symbol and inserts it into the active project. |
 | **Add multiple…** | Select Flutter symbols to preview and generate together using the current style, fill, and optical size. |
 
-Both actions are also in the editor's right-click menu, using whichever icon is selected in the browser.
+You can also insert the selected icon from the editor’s right-click menu.
 
 ### Keyboard
 
@@ -59,7 +55,7 @@ Both actions are also in the editor's right-click menu, using whichever icon is 
 
 ## Inserting icons
 
-**Flutter.** **Insert Icon** writes one Dart file per icon under `lib/iconwire/`, holding an icon widget drawn from the Material Symbols outline, and adds a relative import to your Dart source. For example, from a file directly under `lib/`, an outlined Home icon is inserted as:
+**Flutter.** **Insert icon** writes one Dart file per icon under `lib/iconwire/`, holding an icon widget drawn from the Material Symbols outline, and adds a relative import to your Dart source. For example, from a file directly under `lib/`, an outlined Home icon is inserted as:
 
 ```dart
 import 'iconwire/home.dart';
@@ -69,7 +65,7 @@ HomeIcon()
 
 With the caret inside an existing `Icon(...)`, the whole call is replaced and its `size`, `color`, and `semanticLabel` are kept: `Icon(Icons.home, size: 20)` becomes `HomeIcon(size: 20)`. Icon widgets follow `IconTheme` like `Icon` does. IconWire adds no font assets or `pubspec.yaml` entries. If another import already provides the same name, IconWire adds an import prefix. To change `file_layout` or `file_case`, run **IconWire: Open Flutter Settings**, which opens your package's `iconwire.toml`.
 
-**Kotlin / Compose.** The picker shows **Insert Icon** for an existing symbol and **Add and insert** when it needs to generate the symbol first. Each Compose icon is its own Kotlin file in `icons_dir` (by default `src/main/kotlin/ui/icons`), and IconWire adds its import. An outlined Home icon is inserted as:
+**Kotlin / Compose.** The picker shows **Insert icon** for an existing symbol and **Add & insert** when it needs to generate the symbol first. Each Compose icon is its own Kotlin file in `icons_dir` (by default `src/main/kotlin/ui/icons`), and IconWire adds its import. An outlined Home icon is inserted as:
 
 ```kotlin
 import com.example.ui.icons.OutlinedHome
@@ -115,7 +111,7 @@ To handle a single icon instead, run **IconWire: Scan for Material Icons** and o
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `iconwire.cliPath` | *(empty)* | Full path to the `iconwire` CLI. Leave empty to find it on your `PATH`. |
+| `iconwire.cliPath` | *(empty)* | Full path to the `iconwire` CLI. Leave empty to use the bundled binary or a local installation. |
 | `iconwire.scanOnSave` | `true` | Scan Kotlin and Flutter Dart files for Material Icons usages when you save. |
 | `iconwire.defaultStyle` | `outlined` | Style the browser starts with: `outlined`, `rounded`, or `sharp`. |
 | `iconwire.defaultSize` | `24` | Optical size, in dp, the browser starts with (20–48). |
