@@ -1,0 +1,20 @@
+# IconWire website
+
+Run `pnpm install` and `pnpm dev` in this directory with Node.js 24.
+For a production preview, run `pnpm build` followed by `pnpm preview`.
+
+## Vercel
+
+Vercel deploys pushes to `main` from the `website` directory of
+`bernaferrari/iconwire` to https://iconwire.vercel.app/.
+The site is static and requires no environment variables.
+
+## Symbol catalog
+
+The dev and build scripts generate a searchable catalog from the installed
+`@material-symbols/svg-400` package. The initial icons ship in the page and
+the browser loads additional SVG path data by style and batch. The catalog
+is a snapshot and can differ from the CLI's online index. The playground
+only copies commands. Run them from the target project to preview changes.
+
+Material Symbols are distributed under the [Apache 2.0 license](public/material-symbols-license.txt).
