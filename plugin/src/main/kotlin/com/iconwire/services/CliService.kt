@@ -5,9 +5,10 @@ import com.iconwire.util.CliArgs
 import com.iconwire.util.CliPathResolver
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.OSProcessHandler
-import com.intellij.execution.process.ProcessAdapter
 import com.intellij.execution.process.ProcessEvent
+import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.process.ProcessOutputTypes
+import com.intellij.ide.plugins.cl.PluginAwareClassLoader
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
@@ -28,10 +29,9 @@ class CliService(private val project: Project) {
 
     fun cliPath(): String {
         val configured = IconWireSettings.getInstance().cliPath
-        val plugin = com.intellij.ide.plugins.PluginManagerCore.getPlugin(
-            com.intellij.openapi.extensions.PluginId.getId("com.iconwire.plugin"),
-        )
-        return CliPathResolver.resolve(configured, project.basePath, plugin?.pluginPath?.resolve("bin")?.toFile())
+        val loader = CliService::class.java.classLoader as? PluginAwareClassLoader
+        val bundled = loader?.pluginDescriptor?.pluginPath?.resolve("bin")?.toFile()
+        return CliPathResolver.resolve(configured, project.basePath, bundled)
     }
 
     fun testCli(): CliResult {
@@ -55,13 +55,12 @@ class CliService(private val project: Project) {
                 cmd.withEnvironment("ICONWIRE_CACHE_DIR", SymbolFontService.getInstance().cacheDir().parent)
             }
             val handler = OSProcessHandler(cmd)
-            handler.addProcessListener(object : ProcessAdapter() {
+            handler.addProcessListener(object : ProcessListener {
                 override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
-                    val text = event.text
-                    if (outputType == ProcessOutputTypes.STDERR) {
-                        stderr.append(text)
-                    } else {
-                        stdout.append(text)
+                    // SYSTEM events include the command line, which would corrupt JSON responses.
+                    when (outputType) {
+                        ProcessOutputTypes.STDOUT -> stdout.append(event.text)
+                        ProcessOutputTypes.STDERR -> stderr.append(event.text)
                     }
                 }
 

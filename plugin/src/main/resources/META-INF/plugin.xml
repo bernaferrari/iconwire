@@ -1,7 +1,7 @@
-<idea-plugin>
-    <id>com.iconwire.plugin</id>
+<idea-plugin url="https://github.com/bernaferrari/iconwire">
+    <id>com.bernaferrari.iconwire</id>
     <name>IconWire</name>
-    <vendor url="https://github.com/bernaferrari/iconwire">IconWire</vendor>
+    <vendor url="https://github.com/bernaferrari/iconwire">Bernardo Ferrari</vendor>
 
     <description><![CDATA[
         <p>Browse and add Material Symbols in Jetpack Compose and Compose Multiplatform projects.</p>
@@ -11,9 +11,17 @@
             <li>Preview migrations from <code>Icons.*</code> and review changes to Gradle dependencies.</li>
             <li>Choose local Kotlin vectors, Android XML, <code>compose-icons</code>, or variable fonts.</li>
         </ul>
-        <p>Install the IconWire CLI. Set your target module and paths in <code>iconwire.toml</code>,
-        then open the Material Symbols tool window.</p>
+        <p>Open the Material Symbols tool window to get started. The first search downloads the symbol catalog and fonts.
+        The plugin includes the IconWire CLI for macOS (Apple silicon and Intel), Linux x64 and Windows x64.
+        Set your target module and paths in <code>iconwire.toml</code> if needed.</p>
     ]]></description>
+
+    <change-notes><![CDATA[
+        <ul>
+            <li>Fixed a blank Material Symbols grid and unavailable Kotlin previews when the IDE included command text in CLI output.</li>
+            <li>Improved bundled CLI discovery and updated the file chooser, process listener, and tool window for newer IntelliJ Platform versions.</li>
+        </ul>
+    ]]></change-notes>
 
     <depends>com.intellij.modules.platform</depends>
     <depends optional="true" config-file="android.xml">org.jetbrains.android</depends>

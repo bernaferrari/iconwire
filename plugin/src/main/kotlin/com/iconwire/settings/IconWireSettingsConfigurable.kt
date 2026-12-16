@@ -35,10 +35,10 @@ class IconWireSettingsConfigurable(private val project: Project) : Configurable 
     override fun createComponent(): JComponent {
         cliPathField = TextFieldWithBrowseButton().apply {
             addBrowseFolderListener(
-                "Select iconwire CLI",
-                "Path to the iconwire binary used for scan, replace, and migrate.",
                 null,
-                FileChooserDescriptorFactory.createSingleFileDescriptor(),
+                FileChooserDescriptorFactory.singleFile()
+                    .withTitle("Select iconwire CLI")
+                    .withDescription("Path to the iconwire binary used for scan, replace, and migrate."),
             )
         }
         styleCombo = JComboBox(arrayOf("Outlined", "Rounded", "Sharp"))
