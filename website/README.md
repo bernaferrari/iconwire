@@ -33,6 +33,7 @@ Run `pnpm graphics` from this directory with Chrome installed. Set
 `CHROME_PATH` if the browser is in a custom location. Edit the layouts in
 `graphics.mjs` and the shared colors, shapes and typography in `graphics.css`.
 This regenerates `public/og.png` and the social preview, banner, how-it-works
-guide, editor screenshots and style comparison in `../docs/images`. The README
-uses light and dark versions of the last two images. The editor pairs use
+guide, editor screenshots, style comparison and migration examples in
+`../docs/images`. The three README graphics have light and dark versions.
+The editor pairs use
 the same source screenshots as the website in `public/screenshots`.

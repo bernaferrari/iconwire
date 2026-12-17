@@ -34,7 +34,7 @@ Install the extension for your editor or [download the standalone CLI](https://g
 | VS Code | Flutter and Compose | Install [IconWire](https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire) from **Extensions**. |
 | CLI | Flutter and Compose | Download the binary for your platform, rename it to `iconwire` (`iconwire.exe` on Windows), and put it on your `PATH`. On macOS and Linux, run `chmod +x iconwire` first. |
 
-> **Installing from GitHub?** The original v0.0.1 GitHub release needs a separate CLI installation. The marketplace packages include the CLI for macOS (Apple silicon and Intel), Linux x64 and Windows x64.
+Both marketplace extensions include the CLI for macOS (Apple silicon and Intel), Linux x64, and Windows x64.
 
 <details>
 <summary>Build from source</summary>
@@ -111,10 +111,12 @@ iconwire scan
 iconwire migrate --dry-run
 ```
 
-| Existing code | Default migration |
-| --- | --- |
-| Flutter `Icon(Icons.home)` | `HomeIcon()` with a relative Dart import |
-| Compose `Icon(Icons.Outlined.Settings, …)` | `Icon(OutlinedSettings, …)` with a local Kotlin import |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/migration-dark.png">
+    <img src="docs/images/migration-light.png" width="760" alt="Flutter changes Icon(Icons.home) to HomeIcon() with a relative Dart import. Compose changes Icon(Icons.Outlined.Settings, …) to Icon(OutlinedSettings, …) with a local Kotlin import.">
+  </picture>
+</p>
 
 Check the proposed replacements, skipped references, and dependency removals. Resolve scan warnings before applying. Once the preview looks right and Git is clean, run `iconwire migrate --auto-yes`, review `git diff`, and run your app’s tests.
 

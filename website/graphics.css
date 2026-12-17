@@ -269,3 +269,56 @@ span {
 .dark.variants .sharp i {
   color: #64dbbc;
 }
+
+.migration {
+  justify-content: center;
+  padding: 0;
+}
+.migration section {
+  display: grid;
+  grid-template-columns: auto auto auto auto;
+  gap: 2.1vw 2vw;
+  align-items: center;
+  font-size: 2.1vw;
+  font-weight: 600;
+}
+.migration strong:first-child {
+  grid-column: 2;
+}
+.migration strong:nth-child(2) {
+  grid-column: 4;
+}
+.migration div {
+  display: flex;
+  align-items: center;
+  gap: 1vw;
+}
+.migration i {
+  width: 5.2vw;
+}
+.migration .settings {
+  --face: #cff5e9;
+  color: #087f64;
+}
+.migration code {
+  margin: 0;
+  white-space: nowrap;
+  color: inherit;
+  font-size: 1.89vw;
+}
+.migration span {
+  font-size: 3vw;
+}
+.migration span + code {
+  color: #5642d7;
+}
+.dark.migration span {
+  color: #bcbace;
+}
+.dark.migration span + code {
+  color: #b1a5ff;
+}
+.dark.migration .settings {
+  --face: #173533;
+  color: #64dbbc;
+}

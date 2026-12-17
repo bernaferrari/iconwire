@@ -46,6 +46,13 @@ function wiredSymbol(name, side, row, tilt, color, edge = tilt) {
 }
 
 const layouts = {
+  migration: `<section>
+    <strong>Before</strong><strong>After</strong>
+    <div>${symbol("home")}Flutter</div>
+    <code>Icon(Icons.home)</code><span>→</span><code>HomeIcon()</code>
+    <div>${symbol("settings", "outlined", false)}Compose</div>
+    <code>Icon(Icons.Outlined.Settings, …)</code><span>→</span><code>Icon(OutlinedSettings, …)</code>
+  </section>`,
   editors: (theme) => `
     <section>Android Studio<img src="public/screenshots/android-studio-${theme}.png" alt=""></section>
     <section>VS Code<img src="public/screenshots/vscode-${theme}.png" alt=""></section>`,
@@ -77,6 +84,7 @@ const layouts = {
 const outputs = [
   ...["light", "dark"].flatMap((theme) => [
     ["editors", 760, 780, 2, `../docs/images/editors-${theme}.png`, theme],
+    ["migration", 760, 188, 2, `../docs/images/migration-${theme}.png`, theme],
     ["variants", 760, 174, 2, `../docs/images/variants-${theme}.png`, theme],
   ]),
   ["social", 1200, 630, 1, "public/og.png"],
