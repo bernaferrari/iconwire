@@ -1,11 +1,11 @@
-<h1 align="center">IconWire</h1>
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
     <img src="docs/images/banner.png" width="760" alt="Material Symbols as source code for Flutter, Jetpack Compose, and Compose Multiplatform.">
   </picture>
 </p>
+
+<p align="center"><img src="vscode/media/iconwire.png" width="32" align="absmiddle" alt=""> <strong>IconWire</strong></p>
 
 <p align="center">
   <a href="https://iconwire.vercel.app/">Browse icons</a> ·
