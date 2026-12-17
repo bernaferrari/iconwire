@@ -13,9 +13,9 @@ const chrome =
 const brand = '<header><img src="public/icon.svg" alt="">IconWire</header>';
 const title = "<h1>Material Symbols<br><em>as source code.</em></h1>";
 
-function symbol(name) {
+function symbol(name, style = "rounded", filled = true) {
   const svg = readFileSync(
-    `node_modules/@material-symbols/svg-400/rounded/${name}-fill.svg`,
+    `node_modules/@material-symbols/svg-400/${style}/${name}${filled ? "-fill" : ""}.svg`,
     "utf8",
   );
   return `<i class="${name}">${svg}</i>`;
@@ -46,6 +46,15 @@ function wiredSymbol(name, side, row, tilt, color, edge = tilt) {
 }
 
 const layouts = {
+  editors: (theme) => `
+    <section>Android Studio<img src="public/screenshots/android-studio-${theme}.png" alt=""></section>
+    <section>VS Code<img src="public/screenshots/vscode-${theme}.png" alt=""></section>`,
+  variants: ["outlined", "rounded", "sharp"]
+    .map(
+      (style) =>
+        `<section class="${style}"><div>${symbol("chat", style, false)}${symbol("chat", style)}</div>${style}</section>`,
+    )
+    .join(""),
   social: `<section>${brand}${title}<p>For Flutter and Compose</p></section>
     ${wiredSymbol("favorite", "left", "top", -12, "#fac1d1")}
     ${wiredSymbol("cloud", "left", "middle", 8, "#bad5fe", 0)}
@@ -55,7 +64,7 @@ const layouts = {
     ${wiredSymbol("code", "right", "bottom", -10, "#cec5ff")}`,
   banner: `<section>${brand}${title}
     <p>Generate Dart widgets for Flutter<br>or Kotlin vectors for Compose.</p></section>
-    <aside>${["favorite", "bolt", "cloud", "chat", "home", "star", "music_note", "code", "folder"].map(symbol).join("")}</aside>`,
+    <aside>${["favorite", "bolt", "cloud", "chat", "home", "star", "music_note", "code", "folder"].map((name) => symbol(name)).join("")}</aside>`,
   guide: `<section>
     ${brand}
     <h1>Import a <em>Material Symbol</em></h1>
@@ -66,6 +75,10 @@ const layouts = {
 };
 
 const outputs = [
+  ...["light", "dark"].flatMap((theme) => [
+    ["editors", 760, 780, 2, `../docs/images/editors-${theme}.png`, theme],
+    ["variants", 760, 174, 2, `../docs/images/variants-${theme}.png`, theme],
+  ]),
   ["social", 1200, 630, 1, "public/og.png"],
   ["social", 1280, 640, 2, "../docs/images/social-preview.png"],
   ["banner", 1280, 640, 2, "../docs/images/banner.png"],
@@ -74,13 +87,20 @@ const outputs = [
 const dir = mkdtempSync(join(tmpdir(), "iconwire-graphics-"));
 const page = join(dir, "preview.html");
 try {
-  for (const [layout, width, height, scale, output] of outputs) {
+  for (const [
+    layout,
+    width,
+    height,
+    scale,
+    output,
+    theme = "light",
+  ] of outputs) {
     writeFileSync(
       page,
       `<!doctype html><meta charset="utf-8">
       <base href="${pathToFileURL(process.cwd() + "/")}">
       <link rel="stylesheet" href="graphics.css">
-      <body class="${layout}">${layouts[layout]}</body>`,
+      <body class="${layout} ${theme}">${layout === "editors" ? layouts.editors(theme) : layouts[layout]}</body>`,
     );
     execFileSync(
       chrome,

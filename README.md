@@ -20,7 +20,7 @@ Insert a Material Symbol at your cursor, or migrate an app full of `Icons.*` ref
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/editors-dark.png">
-    <img src="docs/images/editors-light.png" width="760" alt="Android Studio’s icon gallery with Favorite selected, beside VS Code search results for arrow with Rounded Arrow Forward ready to insert.">
+    <img src="docs/images/editors-light.png" width="760" alt="Android Studio’s Material Symbols gallery beside VS Code’s search results for arrow, with Arrow Forward ready to insert.">
   </picture>
 </p>
 
@@ -89,7 +89,18 @@ import com.example.ui.icons.OutlinedHome
 Icon(OutlinedHome, contentDescription = "Home")
 ```
 
-Use `--filled` for a filled variant, `--style rounded` or `--style sharp` for a different style, and `--size` for optical size. Compose also supports [Android XML and compose-icons](docs/compose.md#choose-an-output-mode).
+Compose also supports [Android XML and compose-icons](docs/compose.md#choose-an-output-mode).
+
+### Choose a style
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/variants-dark.png">
+    <img src="docs/images/variants-light.png" width="760" alt="Chat in Outlined, Rounded, and Sharp styles, each unfilled on the left and filled on the right. Compare the bubble corners, tail, and line ends.">
+  </picture>
+</p>
+
+The default is Outlined with no fill. Use `--style rounded` or `--style sharp` to change the shape. Add `--filled` to any style and use `--size` to set the optical size.
 
 ## Migrate existing icons
 
