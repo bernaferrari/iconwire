@@ -2,18 +2,21 @@
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 @import "../fonts.css";
+@import "../install.css";
 @custom-variant dark (&:where(.dark, .dark *));
 @theme {
   --font-sans: "Geist Variable", sans-serif;
   --font-mono: "Geist Mono Variable", monospace;
 }
 :root {
+  color-scheme: light;
   --color-fd-primary: #6252eb;
   --color-fd-ring: #766afa;
   --color-fd-background: white;
   --color-fd-muted: #f5f5fa;
 }
 .dark {
+  color-scheme: dark;
   --color-fd-primary: #ab9aff;
   --color-fd-background: #101016;
   --color-fd-muted: #1c1c26;

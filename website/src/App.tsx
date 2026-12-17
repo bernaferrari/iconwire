@@ -1,20 +1,12 @@
-import {
-  ArrowRight,
-  BookOpen,
-  Download,
-  Terminal,
-  CodeXml,
-  Smartphone,
-  Moon,
-  Sun,
-} from "lucide-react";
+import { ArrowRight, BookOpen, Download, Moon, Sun } from "lucide-react";
+import { InstallOptions } from "./Install";
 import { GitHubIcon } from "./components/github-icon";
 import { Button, buttonVariants } from "./components/ui/button";
 import { Playground, Glyph, CopyButton } from "./Playground";
 import { artwork } from "./catalog.json";
 const repo = "https://github.com/bernaferrari/iconwire";
 const docs = "/docs";
-const downloads = docs + "#downloads";
+
 export const markdown = `# IconWire
 
 Generate local Dart widgets or Kotlin ImageVectors for Flutter, Jetpack Compose, and Compose Multiplatform. Only the icons you use go into your project.
@@ -64,7 +56,7 @@ function ThemeToggle() {
 function Brand() {
   return (
     <a href="#" className="brand">
-      <img src="/icon.svg" alt="" width="29" height="29" />
+      <img src="/icon.svg?v=3" alt="" width="29" height="29" />
       IconWire
     </a>
   );
@@ -112,26 +104,6 @@ function Wires({ right = false }: { right?: boolean }) {
     </div>
   );
 }
-const installs = [
-  {
-    title: "VS Code",
-    icon: CodeXml,
-    body: "Install IconWire from Extensions, then open it in the Activity Bar.",
-    path: "vscode",
-  },
-  {
-    title: "Android Studio",
-    icon: Smartphone,
-    body: "Find IconWire in Settings → Plugins → Marketplace, then open Material Symbols.",
-    path: "android-studio",
-  },
-  {
-    title: "Command line",
-    icon: Terminal,
-    body: "Download the binary for your platform, rename it to iconwire and add it to your PATH.",
-    path: "cli",
-  },
-];
 export default function App() {
   return (
     <>
@@ -195,26 +167,8 @@ export default function App() {
         </div>
         <section id="install">
           <h2>Install IconWire</h2>
-          <p>Download the latest release for your editor or terminal.</p>
-          <a
-            className={buttonVariants({ size: "lg" }) + " primary"}
-            href={downloads}
-          >
-            View downloads <ArrowRight />
-          </a>
-          <div className="install-grid">
-            {installs.map(({ title, icon: Icon, body, path }) => (
-              <article key={title}>
-                <Icon />
-                <h3>{title}</h3>
-                <p>{body}</p>
-                <a href={docs + "/" + path}>
-                  Setup guide <ArrowRight size={15} />
-                </a>
-              </article>
-            ))}
-          </div>
-          <p className="note">Both editor extensions include the CLI.</p>
+          <p>Choose your editor. Both extensions include the CLI.</p>
+          <InstallOptions />
         </section>
         <section className="migration">
           <div>

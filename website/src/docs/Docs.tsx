@@ -1,3 +1,4 @@
+import { EditorPreview, InstallOptions } from "../Install";
 import { useState } from "react";
 import type { MDXContent } from "mdx/types";
 import type { StructuredData } from "fumadocs-core/mdx-plugins";
@@ -175,7 +176,7 @@ export function Docs({ path }: { path: string }) {
           nav={{
             title: (
               <span className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-                <img src="/icon.svg" width="26" height="26" alt="" />
+                <img src="/icon.svg?v=3" width="26" height="26" alt="" />
                 IconWire
               </span>
             ),
@@ -188,7 +189,9 @@ export function Docs({ path }: { path: string }) {
             <DocsTitle>{page.title}</DocsTitle>
             <DocsDescription>{page.description}</DocsDescription>
             <DocsBody>
-              <Content components={components} />
+              <Content
+                components={{ ...components, EditorPreview, InstallOptions }}
+              />
             </DocsBody>
           </DocsPage>
         </DocsLayout>

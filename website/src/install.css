@@ -1,0 +1,202 @@
+.iw-options,
+.iw-preview {
+  --iw-line: light-dark(#e4e4ec, #393945);
+  --iw-muted: light-dark(#606171, #b7b7ca);
+  --iw-accent: light-dark(#5946d9, #b0a5ff);
+  --iw-bg: light-dark(white, #1a1a23);
+  text-align: left;
+  container-type: inline-size;
+}
+.iw-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.iw-editor,
+.iw-cli {
+  border-radius: 18px;
+  background: var(--iw-bg);
+  box-shadow:
+    0 0 0 1px var(--iw-line),
+    0 2px 4px #211c4006,
+    0 8px 22px #211c4006;
+  overflow: hidden;
+}
+.iw-shot {
+  --tint: light-dark(#eae7ff, #302952);
+  --dot: light-dark(#7864da3b, #a295ff40);
+  background:
+    radial-gradient(circle, var(--dot) 1px, transparent 1px) center/15px 15px,
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--tint) 70%, var(--iw-bg)),
+      var(--tint)
+    );
+  overflow: hidden;
+  padding-top: clamp(19px, 3.2cqw, 36px);
+
+  border-bottom: 1px solid var(--iw-line);
+}
+.iw-shot.android-studio {
+  --tint: light-dark(#cff2ec, #183d39);
+  --dot: light-dark(#188a793d, #66e5c945);
+}
+.iw-screen {
+  position: relative;
+  margin: auto;
+  width: min(77%, 326px);
+  aspect-ratio: 912/1768;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px #11182721,
+    0 4px 8px #12123812,
+    0 16px 36px #15163322;
+}
+.iw-screen img {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  margin: 0;
+}
+.vscode .iw-screen {
+  aspect-ratio: 716/1576;
+}
+/* The VS Code capture shows both themes side by side. Frame its light panel. */
+.vscode .iw-screen img {
+  width: 221.23%;
+  transform: translate(-51.52%, -3.1%);
+}
+.iw-options .iw-screen {
+  width: min(80%, 292px);
+  aspect-ratio: 1 / 1.19;
+  border-radius: 12px 12px 0 0;
+}
+.iw-details {
+  padding: 24px 28px;
+}
+.iw-details strong {
+  display: block;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+  font-weight: 640;
+}
+.iw-details p {
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 6px 0 20px;
+  color: var(--iw-muted);
+}
+.iw-links,
+.iw-links a,
+.iw-cli,
+.iw-cli span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.iw-links {
+  gap: 22px;
+}
+.iw-options a {
+  font-size: 14px;
+  font-weight: 550;
+  text-decoration: none;
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+.iw-links a {
+  min-height: 42px;
+}
+.iw-options .iw-install {
+  background: var(--color-fd-foreground, var(--ink));
+  color: var(--color-fd-background, var(--canvas));
+  padding: 0 18px;
+  border-radius: 10px;
+}
+.iw-options .iw-install:hover {
+  background: var(--iw-accent);
+}
+.iw-links a:not(.iw-install):hover,
+.iw-cli:hover {
+  color: var(--iw-accent);
+}
+.iw-cli {
+  grid-column: 1/-1;
+  gap: 16px;
+  padding: 18px 26px;
+}
+.iw-cli small {
+  display: block;
+  color: var(--iw-muted);
+  font-weight: 400;
+  font-size: 14px;
+}
+.iw-cli strong {
+  font-size: 17px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.iw-cli span:last-child {
+  margin-left: auto;
+  color: var(--iw-accent);
+}
+.iw-preview {
+  margin: 28px 0;
+}
+.iw-preview .iw-shot {
+  height: auto;
+  border: 0;
+  border-radius: 16px;
+  padding-block: 24px;
+}
+.iw-preview .iw-screen {
+  width: min(90%, 300px);
+}
+.iw-preview figcaption {
+  margin: 14px auto 0;
+  max-width: 52ch;
+  text-align: center;
+  font-size: 14px;
+  color: var(--iw-muted);
+  line-height: 1.55;
+  text-wrap: balance;
+}
+@container (width < 780px) {
+  .iw-details {
+    padding: 20px;
+  }
+  .iw-details strong {
+    font-size: 21px;
+  }
+  .iw-details p {
+    font-size: 14px;
+  }
+  .iw-links {
+    gap: 16px;
+  }
+  .iw-links a {
+    min-height: 44px;
+  }
+  .iw-options .iw-install {
+    padding-inline: 14px;
+  }
+}
+@container (width < 580px) {
+  .iw-editor {
+    grid-column: 1/-1;
+  }
+
+  .iw-cli {
+    padding: 18px;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .iw-cli span:last-child {
+    width: 100%;
+    padding-left: 34px;
+  }
+}

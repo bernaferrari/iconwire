@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./fonts.css";
+@import "./install.css";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 @theme inline {
   --color-primary: #6354ea;
@@ -59,7 +60,6 @@ nav a,
 .styles,
 .result-count,
 .command,
-article a,
 .migration a {
   display: flex;
   align-items: center;
@@ -97,8 +97,7 @@ footer a:hover {
   color: var(--accent);
 }
 .github,
-.actions a,
-#install > a {
+.actions a {
   box-shadow:
     0 2px 3px #1a124609,
     inset 0 -1px 1px #17172e0a;
@@ -183,8 +182,7 @@ h1 span {
   justify-content: center;
   gap: 13px;
 }
-.actions a,
-#install > a {
+.actions a {
   height: 48px;
   font-size: 15px;
   padding: 0 21px;
@@ -514,40 +512,16 @@ h2 {
   line-height: 1.1;
   letter-spacing: -0.055em;
 }
-#install p,
+#install > p,
 .migration p {
   color: var(--muted);
   margin: 15px auto 24px;
   line-height: 1.6;
 }
-.install-grid {
-  margin-top: 42px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  text-align: left;
-  gap: 16px;
+#install > p {
+  margin-bottom: 36px;
+  text-wrap: balance;
 }
-article {
-  padding: 26px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  display: flex;
-  flex-direction: column;
-}
-article > svg {
-  color: var(--accent);
-}
-h3 {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  margin-top: 20px;
-}
-#install article p {
-  font-size: 15px;
-  margin-top: 8px;
-}
-article a,
 .migration a {
   gap: 6px;
   color: light-dark(#5749d5, #ad9eff);
@@ -556,13 +530,8 @@ article a,
   margin-top: auto;
   width: fit-content;
 }
-article a:hover,
 .migration a:hover {
   text-decoration: underline;
-}
-#install .note {
-  font-size: 14px;
-  margin-bottom: 0;
 }
 .migration {
   display: flex;
@@ -733,8 +702,7 @@ footer .brand img {
     padding: 0;
     gap: 6px;
   }
-  .workbench,
-  .install-grid {
+  .workbench {
     grid-template-columns: 1fr;
   }
   .grid-icons svg {
