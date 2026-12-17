@@ -90,6 +90,7 @@ const outputs = [
   ["social", 1200, 630, 1, "public/og.png"],
   ["social", 1280, 640, 2, "../docs/images/social-preview.png"],
   ["banner", 1280, 640, 2, "../docs/images/banner.png"],
+  ["banner", 1280, 640, 2, "../docs/images/banner-dark.png", "dark"],
   ["guide", 1280, 604, 2, "../docs/images/how-it-works.png"],
 ];
 const dir = mkdtempSync(join(tmpdir(), "iconwire-graphics-"));

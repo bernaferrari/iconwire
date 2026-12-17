@@ -259,6 +259,18 @@ span {
   color: #f1f1f6;
   background: #101016;
 }
+.dark.banner em {
+  color: #b1a5ff;
+}
+.dark.banner p {
+  color: #c4c2d5;
+}
+.dark.banner i:not(.home) {
+  background: color-mix(in srgb, currentColor 22%, #101016);
+}
+.dark.banner i:not(.home) svg {
+  fill: color-mix(in srgb, currentColor 55%, var(--face));
+}
 .dark.variants i {
   background: color-mix(in srgb, currentColor 16%, #101016);
   color: #b1a5ff;
