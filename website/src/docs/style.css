@@ -29,3 +29,25 @@ h3 {
 #nd-sidebar {
   background: var(--color-fd-background);
 }
+
+#nd-page {
+  container-type: inline-size;
+}
+.iw-walkthrough {
+  display: grid;
+  gap: 20px;
+  margin-block: 1.5rem;
+}
+.iw-walkthrough > div > :first-child {
+  margin-top: 0;
+}
+.iw-walkthrough > div > :last-child {
+  margin-bottom: 0;
+}
+@container (min-width: 610px) {
+  .iw-walkthrough {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 44%);
+    align-items: start;
+    gap: 32px;
+  }
+}

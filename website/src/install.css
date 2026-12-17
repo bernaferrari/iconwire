@@ -61,17 +61,39 @@
   margin: 0;
 }
 .vscode .iw-screen {
-  aspect-ratio: 716/1576;
+  aspect-ratio: 720/1576;
 }
-/* The VS Code capture shows both themes side by side. Frame its light panel. */
-.vscode .iw-screen img {
-  width: 221.23%;
-  transform: translate(-51.52%, -3.1%);
+/* The landing page uses data-theme and Fumadocs uses a class. */
+.iw-screen .iw-dark {
+  display: none;
+}
+:root:is(.dark, [data-theme="dark"]) .iw-screen {
+  .iw-light {
+    display: none;
+  }
+  .iw-dark {
+    display: block;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme], .light, .dark) .iw-screen {
+    .iw-light {
+      display: none;
+    }
+    .iw-dark {
+      display: block;
+    }
+  }
 }
 .iw-options .iw-screen {
   width: min(80%, 292px);
   aspect-ratio: 1 / 1.19;
   border-radius: 12px 12px 0 0;
+}
+/* End the crop between rows while keeping the two cards the same height. */
+.iw-options .vscode .iw-screen {
+  width: calc(min(80%, 292px) * 1.04);
+  aspect-ratio: 1.04 / 1.19;
 }
 .iw-details {
   padding: 24px 28px;
@@ -145,16 +167,16 @@
   color: var(--iw-accent);
 }
 .iw-preview {
-  margin: 28px 0;
+  margin: 0;
 }
 .iw-preview .iw-shot {
   height: auto;
   border: 0;
   border-radius: 16px;
-  padding-block: 24px;
+  padding-block: 16px;
 }
 .iw-preview .iw-screen {
-  width: min(90%, 300px);
+  width: min(90%, 274px);
 }
 .iw-preview figcaption {
   margin: 14px auto 0;

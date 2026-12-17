@@ -1,53 +1,72 @@
 import { ArrowRight, ArrowUpRight, Terminal, Download } from "lucide-react";
-const android = "/screenshots/android-studio-browse.png";
-const vscode = "/screenshots/symbol-browser.png";
+import type { ReactNode } from "react";
 
 const editors = {
   vscode: {
     title: "VS Code",
     platforms: "Flutter and Compose",
-    image: vscode,
+    width: 720,
+    height: 1576,
     url: "https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire",
-    description:
-      "Search results for arrow with the rounded Arrow Forward symbol selected in VS Code.",
-    caption:
-      "Arrow Forward in the Rounded style. Add & insert creates the missing symbol and inserts its reference.",
+    description: {
+      light:
+        "Rounded Arrow Forward selected in VS Code’s search results for arrow.",
+      dark: "Rounded Arrow Forward selected in VS Code’s search results for arrow.",
+    },
+    caption: "Arrow Forward in the Rounded style.",
   },
   "android-studio": {
     title: "Android Studio",
     platforms: "Jetpack Compose and Multiplatform",
-    image: android,
+    width: 912,
+    height: 1768,
     url: "https://plugins.jetbrains.com/plugin/37413-iconwire",
-    description:
-      "Android Studio’s Material Symbols panel with Favorite selected and Fill enabled.",
+    description: {
+      light:
+        "Map Pin Heart selected in Android Studio’s search results for heart.",
+      dark: "Favorite selected with Fill enabled in Android Studio’s Material Symbols panel.",
+    },
     caption:
-      "Favorite with Fill enabled. The star saves the symbol and the copy button copies the Kotlin reference.",
+      "The bottom panel shows the selected icon and its Kotlin reference.",
   },
 };
 type Editor = keyof typeof editors;
 function Screenshot({ editor }: { editor: Editor }) {
-  const { image, description } = editors[editor];
+  const { width, height, description } = editors[editor];
   return (
     <div className={"iw-shot " + editor}>
       <div className="iw-screen">
-        <img
-          src={image}
-          loading="lazy"
-          alt={description}
-          width={editor === "vscode" ? 1584 : 912}
-          height={editor === "vscode" ? 1680 : 1768}
-        />
+        {(["light", "dark"] as const).map((theme) => (
+          <img
+            key={theme}
+            className={"iw-" + theme}
+            src={"/screenshots/" + editor + "-" + theme + ".png"}
+            loading="lazy"
+            alt={description[theme]}
+            width={width}
+            height={height}
+          />
+        ))}
       </div>
     </div>
   );
 }
 
-export function EditorPreview({ editor }: { editor: Editor }) {
+export function EditorPreview({
+  editor,
+  children,
+}: {
+  editor: Editor;
+  children: ReactNode;
+}) {
   return (
-    <figure className="not-prose iw-preview">
-      <Screenshot editor={editor} />
-      <figcaption>{editors[editor].caption}</figcaption>
-    </figure>
+    <div className="iw-walkthrough">
+      <div>{children}</div>
+      <figure className="not-prose iw-preview">
+        <Screenshot editor={editor} />
+        <figcaption>{editors[editor].caption}</figcaption>
+      </figure>
+    </div>
   );
 }
 
