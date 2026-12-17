@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <a href="https://iconwire.vercel.app/">Website</a> ·
   <a href="#install">Install</a> ·
   <a href="plugin/README.md">Android Studio</a> ·
   <a href="vscode/README.md">VS Code</a> ·
@@ -24,15 +25,15 @@ Search 4,300+ symbols and insert one at your cursor, or migrate an app full of `
 
 ## Install
 
-[Download the latest release](https://github.com/bernaferrari/iconwire/releases/latest). Pick the tools you use.
+Install the extension for your editor or [download the standalone CLI](https://github.com/bernaferrari/iconwire/releases/latest).
 
 | Tool | Works with | Installation |
 | --- | --- | --- |
-| [Android Studio](plugin/README.md) | Compose | Open **Settings → Plugins → ⚙ → Install Plugin from Disk** and select the plugin ZIP. |
-| [VS Code](vscode/README.md) | Flutter and Compose | Run **Extensions: Install from VSIX…** and select `iconwire-vscode.vsix`. |
+| [Android Studio](plugin/README.md) | Compose | Find [IconWire](https://plugins.jetbrains.com/plugin/37413-iconwire) in **Settings → Plugins → Marketplace**. |
+| [VS Code](vscode/README.md) | Flutter and Compose | Install [IconWire](https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire) from **Extensions**. |
 | CLI | Flutter and Compose | Download the binary for your platform, rename it to `iconwire` (`iconwire.exe` on Windows), and put it on your `PATH`. On macOS and Linux, run `chmod +x iconwire` first. |
 
-> **Using v0.0.1?** Install the CLI alongside either editor extension. The screenshots show the development version on `main`, where the release workflow now bundles the CLI. To try those changes today, build the CLI and your editor extension from the same checkout.
+> **Installing from GitHub?** The original v0.0.1 GitHub release needs a separate CLI installation. The marketplace packages include the CLI for macOS (Apple silicon and Intel), Linux x64 and Windows x64.
 
 <details>
 <summary>Build from source</summary>

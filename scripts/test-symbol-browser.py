@@ -47,11 +47,31 @@ with sync_playwright() as playwright:
         page.add_script_tag(path=root / "media/symbolBrowser.js")
         page.evaluate("""icons => {
             postMessage({type:'defaults', style:'outlined', size:24, filled:false});
-            postMessage({type:'icons', popularCount:icons.length, total:4304, icons});
+            postMessage({type:'icons', query:'', popularCount:icons.length, total:4304, icons});
         }""", icons)
+        page.locator('[data-name="home"]').wait_for()
+        page.evaluate("document.fonts.ready")
+        for name in ["home", "calendar_today"]:
+            tile = page.locator(f'[data-name="{name}"]')
+            padding = tile.evaluate("""el => {
+                const tile = el.getBoundingClientRect();
+                const icon = el.querySelector('.g').getBoundingClientRect();
+                const label = el.querySelector('.card-name').getBoundingClientRect();
+                return [icon.top - tile.top, tile.bottom - label.bottom];
+            }""")
+            assert abs(padding[0] - padding[1]) <= 1, (width, name, padding)
         page.locator("#search").press("ArrowDown")
         page.keyboard.press("Enter")
         assert page.evaluate("events.at(-1).name") == "home"
+        page.evaluate("""() => postMessage({type:'preview', target:'flutter', name:'home', checking:true})""")
+        page.get_by_role("button", name="Checking…").wait_for()
+        assert page.locator("#insert").is_disabled()
+        assert page.locator("#addMultiple").is_disabled()
+        assert page.locator("#copy").is_hidden()
+        page.evaluate("""() => postMessage({type:'preview', name:'home', retry:true, hint:'Check the CLI.'})""")
+        page.get_by_role("button", name="Retry preview").click()
+        assert page.evaluate("events.at(-1).type") == "retryPreview"
+        assert page.locator("#insert").is_hidden()
         page.evaluate("""glyph => postMessage({type:'preview', target:'kotlin', name:'home',
             glyph, codepoint:'e9b2', code:'OutlinedHome', backend:'vector', destination:'app/src/main/kotlin/ui/icons/OutlinedHome.kt'})""", icons[0]['glyph'])
         page.locator("#favorite").click()
@@ -67,13 +87,22 @@ with sync_playwright() as playwright:
             page.screenshot(path=Path(sys.argv[1]) / f"browser-{width}.png")
         assert page.locator("#favorite").bounding_box()["y"] == page.locator("#deselect").bounding_box()["y"]
         page.locator("#search").fill("arrow")
+        page.locator("#search").press("Enter")
+        assert page.evaluate("document.activeElement.id") == "search"
+        page.evaluate("""() => window.dispatchEvent(new MessageEvent("message", {data:{
+            type:"defaults", query:"", style:"outlined", size:24, filled:false
+        }}))""")
+        assert page.locator("#search").input_value() == "arrow"
         page.wait_for_function("events.at(-1).query === 'arrow'")
-        page.evaluate("""() => postMessage({type:'icons', icons:[{
+        page.evaluate("""() => window.dispatchEvent(new MessageEvent("message", {data:{
+            type:"icons", query:"arr", icons:[{name:"stale", displayName:"Stale", glyph:"X"}]
+        }}))""")
+        assert page.locator('[data-name="stale"]').count() == 0
+        page.evaluate("""() => postMessage({type:'icons', query:'arrow', icons:[{
             name:'arrow_forward', displayName:'Arrow forward', matches:[[0,5]], glyph:'→'
         }]})""")
         mark = page.locator(".card-name mark")
         assert mark.text_content() == "Arrow", mark.inner_html()
-        page.locator("#search").press("Enter")
         assert page.evaluate("events.at(-1).name") == "arrow_forward"
         page.evaluate("""() => postMessage({type:'preview', name:'arrow_forward',
             target:'kotlin', code:'RoundedArrowForwardWithAnUnusuallyLongName',
@@ -91,12 +120,19 @@ with sync_playwright() as playwright:
         assert page.locator(".card-name").count() == 0
         page.keyboard.press("Escape")
         assert page.evaluate("events.at(-1).type") == "deselect"
-        page.evaluate("""() => postMessage({type:"icons", icons:Array.from({length:500},
+        page.evaluate("""() => postMessage({type:"icons", query:"", icons:Array.from({length:500},
             (_,i) => ({name:"result_"+i, displayName:"Result "+i, glyph:"◆"}))})""")
         page.locator('[data-name="result_0"]').wait_for()
         assert page.locator(".card").count() < 500
         page.locator('[data-name="result_0"]').press("End")
         assert page.evaluate("document.activeElement.dataset.name") == "result_499"
+        page.locator("#search").fill("home")
+        page.locator("#search").press("ArrowDown")
+        page.wait_for_function("events.at(-1).query === 'home'")
+        page.evaluate("""() => postMessage({type:"icons", query:"home",
+            icons:[{name:"home", displayName:"Home", glyph:"H"}]})""")
+        page.wait_for_function("document.activeElement.dataset.name === 'home'")
+        assert page.evaluate("events.at(-1).type") == "search"
         assert not errors, errors
         page.close()
     browser.close()

@@ -1,4 +1,4 @@
-<idea-plugin url="https://github.com/bernaferrari/iconwire">
+<idea-plugin url="https://iconwire.vercel.app/">
     <id>com.bernaferrari.iconwire</id>
     <name>IconWire</name>
     <vendor url="https://github.com/bernaferrari/iconwire">Bernardo Ferrari</vendor>
@@ -18,8 +18,9 @@
 
     <change-notes><![CDATA[
         <ul>
-            <li>Fixed a blank Material Symbols grid and unavailable Kotlin previews when the IDE included command text in CLI output.</li>
-            <li>Improved bundled CLI discovery and updated the file chooser, process listener, and tool window for newer IntelliJ Platform versions.</li>
+            <li>See icon names by default and switch layouts directly from the toolbar.</li>
+            <li>Copy the Kotlin reference beside the icon name and see when an icon needs to be added before insertion.</li>
+            <li>Retry failed previews without leaving the symbol browser.</li>
         </ul>
     ]]></change-notes>
 

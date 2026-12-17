@@ -181,11 +181,13 @@ test("Flutter preview shows the CLI's configured name for the latest selection",
   if (typeof handle !== "function") { throw new Error("Missing message handler"); }
   await handle.call(provider, { type: "select", name: "home" });
   await handle.call(provider, { type: "select", name: "arrow_back" });
+  assert.equal(messages.at(-1)?.checking, true);
   pending.get("arrow_back")?.("ARROW_BACK");
   await Promise.resolve();
   pending.get("home")?.("HOME");
   await Promise.resolve();
   assert.equal(messages.at(-1)?.code, "ARROW_BACK");
+  assert.equal(messages.at(-1)?.checking, false);
 });
 
 test("saved symbols appear once ahead of popular icons and still respect searches", () => {
@@ -198,4 +200,25 @@ test("saved symbols appear once ahead of popular icons and still respect searche
   assert.deepEqual(names(), ["home", "search", "add"]);
   Reflect.set(provider, "state", { query: "search" });
   assert.deepEqual(names(), ["search"]);
+});
+
+test("a late catalog response cannot replace a newer refresh", async () => {
+  const vscode = {
+    workspace: { getConfiguration: () => ({ get: (_key: string, fallback: unknown) => fallback }) },
+  };
+  type Index = { icons: { name: string, codepoint: string }[] };
+  const replies: ((value: Index) => void)[] = [];
+  const provider = createProvider(vscode, {
+    indexExport: () => new Promise<Index>(resolve => replies.push(resolve)),
+    exportConfig: async () => ({}),
+  });
+  const refresh: unknown = Reflect.get(provider, "refresh");
+  if (typeof refresh !== "function") throw new Error("Missing refresh handler");
+  const first = refresh.call(provider);
+  const second = refresh.call(provider);
+  replies[1]({ icons: [{ name: "home", codepoint: "e88a" }] });
+  await second;
+  replies[0]({ icons: [{ name: "delete", codepoint: "e872" }] });
+  await first;
+  assert.equal(Reflect.get(provider, "index")[0].name, "home");
 });

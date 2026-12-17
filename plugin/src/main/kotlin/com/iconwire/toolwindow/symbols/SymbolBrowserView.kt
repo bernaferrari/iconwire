@@ -2,7 +2,9 @@ package com.iconwire.toolwindow.symbols
 
 import com.iconwire.model.SymbolEntry
 import com.iconwire.services.IconIndexService
+import com.iconwire.services.ProjectConfig
 import com.iconwire.ui.SymbolGridPanel
+import com.iconwire.ui.SymbolPalette
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.SearchTextField
 import com.intellij.util.ui.UIUtil
@@ -33,10 +35,14 @@ internal class SymbolBrowserView(val filters: SymbolFilterBar, val catalog: Symb
         textEditor.emptyText.text = "Search symbols"
         textEditor.accessibleContext.accessibleName = "Search symbols"
     }
+    val heading = JBLabel().apply {
+        border = JBUI.Borders.empty(10, 14, 4, 12)
+        isVisible = false
+    }
     val preview = SymbolPreviewPanel()
     val status = JBLabel().apply {
         font = JBUI.Fonts.smallFont()
-        foreground = UIUtil.getContextHelpForeground()
+        foreground = SymbolPalette.secondary
         isVisible = false
         addPropertyChangeListener("text") { isVisible = !text.isNullOrBlank(); toolTipText = text }
     }
@@ -54,8 +60,24 @@ internal class SymbolBrowserView(val filters: SymbolFilterBar, val catalog: Symb
         onTab()
     }
 
+    fun updateSection() {
+        if (tab == CollectionTab.ALL && search.text.isBlank()) {
+            val popular = catalog.grid.firstVisibleIndex < ProjectConfig.popularIcons().size
+            heading.text = if (popular) "Popular" else "All symbols"
+        }
+    }
+
     fun showCount(n: Int) {
-        if (search.text.isBlank() && tab == CollectionTab.ALL) {
+        val searching = search.text.isNotBlank()
+        heading.isVisible = n > 0
+        heading.text = when {
+            searching -> if (n == 1) "1 result" else "%,d results".format(n)
+            tab == CollectionTab.ALL -> "Popular"
+            else -> tab.title
+        }
+        heading.font = search.textEditor.font.deriveFont(if (searching) Font.PLAIN else Font.BOLD)
+        heading.foreground = if (searching) SymbolPalette.secondary else search.textEditor.foreground
+        if (!searching && tab == CollectionTab.ALL) {
             search.textEditor.emptyText.text = if (n > 0) "Search %,d symbols".format(n) else "Search symbols"
         }
         search.textEditor.toolTipText = "${tab.title} · %,d symbols".format(n)
@@ -66,18 +88,26 @@ internal class SymbolBrowserView(val filters: SymbolFilterBar, val catalog: Symb
         filters.styleButton.isEnabled = !value
         filters.sizeButton.isEnabled = !value
         filters.fill.isEnabled = !value
+        filters.layoutButton.isEnabled = !value
     }
 
     init {
         isOpaque = false
         add(JPanel(BorderLayout()).apply {
             isOpaque = false
-            border = JBUI.Borders.empty(4, 8, 0, 8)
+            border = BorderFactory.createCompoundBorder(
+                JBUI.Borders.customLine(UIUtil.getBoundsColor(), 0, 0, 1, 0),
+                JBUI.Borders.empty(8, 10, 0, 10),
+            )
             add(search, BorderLayout.NORTH)
             add(filters, BorderLayout.SOUTH)
         }, BorderLayout.NORTH)
         catalog.border = JBUI.Borders.empty(0, 8, 0, 8)
-        add(catalog, BorderLayout.CENTER)
+        add(JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(heading, BorderLayout.NORTH)
+            add(catalog, BorderLayout.CENTER)
+        }, BorderLayout.CENTER)
         add(JPanel(BorderLayout()).apply {
             isOpaque = false
             status.border = JBUI.Borders.empty(6, 12)

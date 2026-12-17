@@ -2,14 +2,14 @@
   "name": "iconwire",
   "displayName": "IconWire",
   "description": "Browse, insert, and migrate Material Symbols in Flutter and Jetpack Compose.",
-  "version": "0.0.1",
-  "publisher": "iconwire",
+  "version": "0.0.2",
+  "publisher": "bernaferrari",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/bernaferrari/iconwire.git"
   },
-  "homepage": "https://github.com/bernaferrari/iconwire#readme",
+  "homepage": "https://iconwire.vercel.app/",
   "bugs": {
     "url": "https://github.com/bernaferrari/iconwire/issues"
   },
@@ -127,7 +127,11 @@
         },
         "iconwire.defaultStyle": {
           "type": "string",
-          "enum": ["outlined", "rounded", "sharp"],
+          "enum": [
+            "outlined",
+            "rounded",
+            "sharp"
+          ],
           "default": "outlined"
         },
         "iconwire.defaultSize": {

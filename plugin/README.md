@@ -1,5 +1,7 @@
 # IconWire for Android Studio
 
+[Browse symbols on the IconWire website](https://iconwire.vercel.app/)
+
 Browse Material Symbols, add an icon to a Compose project, or migrate existing icon references. The plugin is built against Android Studio 2025.1.2 and declares compatibility starting at platform build 251. [Android Studio 2025.1.2 release notes](https://developer.android.com/studio/releases/past-releases/as-narwhal-feature-drop-release-notes)
 
 ## Set up
@@ -11,18 +13,18 @@ Browse Material Symbols, add an icon to a Compose project, or migrate existing i
 
 ## Browse and insert
 
-![IconWire in Android Studio with the filled Favorite symbol selected beside a Compose save button](images/android-studio-browse.png)
+<p>
+  <img src="images/android-studio-browse.png" width="47%" alt="Android Studio in dark mode with the filled Favorite symbol selected in Grid with Names.">
+  <img src="images/android-studio-search.png" width="47%" alt="Android Studio in light mode showing 17 results for heart and the OutlinedMapPinHeart reference.">
+</p>
 
-Browse the icons or type in **Search symbols**. Hover over an icon for its name. Use the style, optical size and **Fill** controls below search to change the variant.
-
-Search for `heart` in **Grid with Names** to find **Favorite** and **Map Pin Heart**. The preview shows the Kotlin reference for the selected variant.
-
-![Android Studio in Islands Light showing the heart search results and the OutlinedMapPinHeart reference](images/android-studio-search.png)
+Browse popular icons or search for `heart` to find **Favorite** and **Map Pin Heart**. Change the style, **Fill**, and optical size below the search field. Select a symbol to preview its Kotlin reference.
 
 - In the title bar, click the star to browse **Favorites** or the clock to see your 12 most recent inserts. Click the active filter again to return to the full catalog. The refresh action updates the catalog and fonts.
-- In the tool window options menu, choose **Icons Only**, **Grid with Names** or **List**. IconWire remembers your choice.
-- Select a symbol to preview it. The star beside its name saves it to Favorites. Hover over the name for its identifier and codepoint or the reference for its file path. The copy button copies the Kotlin reference.
-- **Insert Icon** reuses an existing symbol. **Add and Insert** generates a missing icon before inserting it. Both add the import when needed. Open the arrow beside the button for **Import Only** and **Copy Name**.
+- The browser opens in **Grid with Names** by default. Use the grid button beside the filters or the tool window options menu to switch to **Icons Only** or **List**. IconWire remembers your choice.
+- The star beside the selected symbol’s name saves it to Favorites. Hover over the name for its identifier and codepoint or the reference for its file path. The copy button copies the Kotlin reference.
+- **Insert icon** reuses an existing symbol. **Add & insert** generates a missing icon before inserting it. Both add the import when needed. Open the arrow beside the button for **Import only** and **Copy name**.
+- Open a writable Kotlin file with one cursor to insert a symbol. If the preview fails, check the CLI and project settings, then choose **Retry preview**.
 - Press **Down** or **Enter** in search to focus results. Use the arrow keys to browse, **Enter** or double-click to insert, **/** to return to search and **Esc** to close the preview or clear a search.
 
 If you change tabs, edit the file or move the caret during import, choose the insertion point again. Import uses the backend in `iconwire.toml` and requires a clean Git worktree.

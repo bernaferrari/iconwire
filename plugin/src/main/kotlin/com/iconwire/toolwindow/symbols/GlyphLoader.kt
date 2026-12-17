@@ -6,6 +6,7 @@ import com.iconwire.services.CliService
 import com.iconwire.ui.SymbolOutline
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
+import java.awt.event.HierarchyEvent
 import java.awt.geom.Path2D
 import javax.swing.JList
 import javax.swing.Timer
@@ -27,7 +28,14 @@ internal class GlyphLoader(
     var onLoaded: () -> Unit = {}
     var onError: () -> Unit = {}
 
-    fun attach(list: JList<SymbolEntry>) { grid = list }
+    fun attach(list: JList<SymbolEntry>) {
+        grid = list
+        // A restored tool window can finish loading its catalog before the IDE shows it.
+        grid.addHierarchyListener { event ->
+            if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L && grid.isShowing) schedule()
+        }
+    }
+
     fun schedule() = glyphTimer.restart()
 
     fun invalidate() {

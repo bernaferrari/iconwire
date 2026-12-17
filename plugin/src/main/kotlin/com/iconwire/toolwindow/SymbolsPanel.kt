@@ -3,19 +3,28 @@ package com.iconwire.toolwindow
 import com.google.gson.Gson
 import com.iconwire.model.IconFilter
 import com.iconwire.model.SymbolEntry
-import com.iconwire.toolwindow.symbols.BrowserView
-import com.iconwire.toolwindow.symbols.SymbolBrowserView
-import com.iconwire.toolwindow.symbols.CollectionTab
 import com.iconwire.services.CliService
 import com.iconwire.services.ProjectService
 import com.iconwire.settings.IconWireSettings
+import com.iconwire.toolwindow.symbols.BrowserView
+import com.iconwire.toolwindow.symbols.CollectionTab
+import com.iconwire.toolwindow.symbols.GlyphLoader
+import com.iconwire.toolwindow.symbols.PreviewState
 import com.iconwire.toolwindow.symbols.SymbolBrowseController
+import com.iconwire.toolwindow.symbols.SymbolBrowserView
 import com.iconwire.toolwindow.symbols.SymbolFilterBar
 import com.iconwire.ui.SymbolGridPanel
-import com.iconwire.toolwindow.symbols.GlyphLoader
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.event.CaretEvent
+import com.intellij.openapi.editor.event.CaretListener
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.FileEditorManagerEvent
+import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
@@ -26,6 +35,7 @@ import java.awt.BorderLayout
 import java.awt.datatransfer.StringSelection
 import java.awt.event.ActionEvent
 import java.awt.event.KeyEvent
+import java.beans.PropertyChangeListener
 import javax.swing.AbstractAction
 import javax.swing.JComponent
 import javax.swing.KeyStroke
@@ -34,7 +44,16 @@ import javax.swing.Timer
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
-class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderLayout()) {
+class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderLayout()), Disposable {
+    private var previewState = PreviewState.CHECKING
+    private var observedEditor: Editor? = null
+    private val writableListener = PropertyChangeListener {
+        if (it.propertyName == Document.PROP_WRITABLE) updateActionButtons()
+    }
+    private val caretListener = object : CaretListener {
+        override fun caretAdded(event: CaretEvent) = updateActionButtons()
+        override fun caretRemoved(event: CaretEvent) = updateActionButtons()
+    }
     private var searchRevision = 0
     private var previewRevision = 0
     private val projectService = ProjectService.getInstance(project)
@@ -68,9 +87,9 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
 
     init {
         glyphs.attach(grid)
-        glyphs.onLoaded = { previewPanel.previewGlyph.icon = selectedIcon()?.let { glyphs.glyph(it, 28) } }
+        glyphs.onLoaded = { previewPanel.previewGlyph.icon = selectedIcon()?.let { glyphs.glyph(it, 34) } }
         glyphs.onError = { statusLabel.text = "Check the CLI and refresh symbols" }
-        gridPanel.view = BrowserView.entries.firstOrNull { it.name == preferences.browserView } ?: BrowserView.COMPACT
+        gridPanel.view = BrowserView.entries.firstOrNull { it.name == preferences.browserView } ?: BrowserView.GRID
         filterBar.view = gridPanel.view
         add(browser, BorderLayout.CENTER)
         wireListeners()
@@ -80,7 +99,33 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
         }
     }
 
+    private fun observeEditor(editor: Editor?) {
+        observedEditor?.let {
+            it.document.removePropertyChangeListener(writableListener)
+            if (!it.isDisposed) it.caretModel.removeCaretListener(caretListener)
+        }
+        observedEditor = editor
+        editor?.document?.addPropertyChangeListener(writableListener)
+        editor?.caretModel?.addCaretListener(caretListener)
+    }
+
+    override fun dispose() {
+        observeEditor(null)
+        previewRevision++
+        searchRevision++
+        previewTimer.stop()
+        searchTimer.stop()
+        restoreStatus.stop()
+    }
+
     private fun wireListeners() {
+        observeEditor(FileEditorManager.getInstance(project).selectedTextEditor)
+        project.messageBus.connect(this).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
+            override fun selectionChanged(event: FileEditorManagerEvent) {
+                observeEditor(event.manager.selectedTextEditor)
+                updateActionButtons()
+            }
+        })
         searchField.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(e: DocumentEvent) = scheduleSearch()
             override fun removeUpdate(e: DocumentEvent) = scheduleSearch()
@@ -100,7 +145,10 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
             preferences.browserView = it.name
             gridPanel.view = it
         }
-        gridPanel.onViewportChanged = { glyphs.schedule() }
+        gridPanel.onViewportChanged = {
+            browser.updateSection()
+            glyphs.schedule()
+        }
         gridPanel.onInsert = { insertSelection() }
         grid.addListSelectionListener {
             if (!it.valueIsAdjusting) {
@@ -119,6 +167,7 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
             if (browser.tab == CollectionTab.FAVORITES) showEntries()
         }
         previewPanel.close.addActionListener { closePreview() }
+        previewPanel.onRetry = ::refreshPreview
         previewPanel.onInsert = { insertSelection() }
         previewPanel.onImport = { if (!busy && !searchPending) importOnly() }
         previewPanel.onCopyName = { copyToClipboard(selectedIcon()?.name) }
@@ -211,18 +260,17 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
         previewRevision++
         previewTimer.stop()
         val selected = selectedIcon()
+        previewState = PreviewState.CHECKING
         previewPanel.isVisible = selected != null
         updateActionButtons()
         if (selected == null) return
         previewPanel.previewName.text = formatDisplayName(selected.name)
         previewPanel.previewName.toolTipText = "${selected.name} · U+${selected.codepoint.uppercase()}"
-        previewPanel.previewGlyph.icon = glyphs.glyph(selected, 28)
+        previewPanel.previewGlyph.icon = glyphs.glyph(selected, 34)
         previewPanel.showFavorite(selected.name in preferences.favorites)
         previewPanel.previewCode.text = "Checking project…"
         previewPanel.previewCode.toolTipText = null
-        previewPanel.copy.isEnabled = false
         insertBtn.toolTipText = null
-        insertBtn.action.putValue(javax.swing.Action.NAME, "Insert Icon")
         previewTimer.restart()
         glyphs.schedule()
     }
@@ -235,22 +283,30 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
             if (revision != previewRevision) return@resolve
             previewPanel.previewCode.text = resolved?.code ?: "Preview unavailable"
             previewPanel.previewCode.toolTipText = resolved?.let { "${it.code} · ${it.file}" } ?: error
-            previewPanel.copy.isEnabled = resolved != null
-            insertBtn.action.putValue(javax.swing.Action.NAME, if (resolved?.exists == false) "Add and Insert" else "Insert Icon")
+            previewState = when {
+                resolved == null -> PreviewState.FAILED
+                resolved.exists -> PreviewState.EXISTING
+                else -> PreviewState.NEW
+            }
             insertBtn.toolTipText = resolved?.file
+            updateActionButtons()
         }
-    }
-
-    override fun addNotify() {
-        super.addNotify()
-        SwingUtilities.invokeLater { if (isShowing) glyphs.schedule() }
     }
 
     private fun selectedIcon(): SymbolEntry? = grid.selectedValue
 
+    private fun targetHint(editor: Editor?): String? = when {
+        editor == null || editor.isDisposed ||
+            FileDocumentManager.getInstance().getFile(editor.document)?.extension != "kt" ->
+            "Open a Kotlin file to insert."
+        editor.isViewer || !editor.document.isWritable -> "Choose a writable Kotlin file."
+        editor.caretModel.caretCount != 1 -> "Use one cursor to insert."
+        else -> null
+    }
+
     private fun updateActionButtons() {
         val enabled = !busy && !searchPending && selectedIcon() != null
-        insertBtn.isEnabled = enabled
+        if (selectedIcon() != null) previewPanel.showActions(previewState, enabled, targetHint(observedEditor))
         previewPanel.favorite.isEnabled = enabled
         previewPanel.close.isEnabled = !busy
         grid.isEnabled = !busy && !searchPending
@@ -258,21 +314,23 @@ class SymbolsPanel(private val project: Project) : JBPanel<SymbolsPanel>(BorderL
     }
 
     fun insertSelection(): Boolean {
-        if (busy || searchPending || selectedIcon() == null) return false
-        insertAtCursor()
+        if (busy || searchPending || selectedIcon() == null || previewState == PreviewState.FAILED) return false
+        val editor = FileEditorManager.getInstance(project).selectedTextEditor
+        if (editor == null || targetHint(editor) != null) {
+            updateActionButtons()
+            return false
+        }
+        // Enter and double-click can precede the debounced preview. The insertion
+        // path always resolves the exact selection before touching the project.
+        insertAtCursor(editor)
         return true
     }
 
-    private fun insertAtCursor() {
+    private fun insertAtCursor(editor: Editor) {
         val icon = selectedIcon() ?: return
         val filter = currentFilter()
-        val editor = FileEditorManager.getInstance(project).selectedTextEditor
-        val file = editor?.let { com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getFile(it.document) }
-        if (editor == null || file?.extension != "kt" || editor.isViewer || !editor.document.isWritable || editor.caretModel.caretCount != 1) {
-            Messages.showWarningDialog(project, "Choose one insertion point in a writable Kotlin file.", "IconWire")
-            return
-        }
         val document = editor.document
+        val file = FileDocumentManager.getInstance().getFile(document) ?: return
         fun snapshot() = InsertionTarget(
             document.modificationStamp, editor.caretModel.offset,
             editor.selectionModel.selectionStart, editor.selectionModel.selectionEnd,

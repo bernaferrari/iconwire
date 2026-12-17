@@ -148,7 +148,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("iconwire.migrate", (settings?: vscode.Uri) => runMigrate(false, settings)),
     vscode.commands.registerCommand("iconwire.openSettings", openIconWireSettings),
     vscode.commands.registerCommand("iconwire.openExtensionSettings", () =>
-      vscode.commands.executeCommand("workbench.action.openSettings", "@ext:iconwire.iconwire")),
+      vscode.commands.executeCommand("workbench.action.openSettings", `@ext:${context.extension.id}`)),
     vscode.languages.registerCodeLensProvider([
       { scheme: "file", pattern: "**/iconwire.toml" },
       { scheme: "untitled", pattern: "**/iconwire.toml" },

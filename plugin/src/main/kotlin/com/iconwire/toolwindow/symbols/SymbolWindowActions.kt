@@ -40,10 +40,7 @@ internal fun SymbolBrowserView.installActions(window: ToolWindow) {
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
                 override fun isSelected(e: AnActionEvent) = filters.view == mode
                 override fun setSelected(e: AnActionEvent, state: Boolean) {
-                    if (state) {
-                        filters.view = mode
-                        filters.onView(mode)
-                    }
+                    if (state) filters.chooseView(mode)
                 }
             })
         }

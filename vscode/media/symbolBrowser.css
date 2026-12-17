@@ -278,17 +278,18 @@ button { font: inherit; color: inherit; }
 
 /* ---------- Named tiles ---------- */
 
-body.names { --tile: 70px; }
+body.names { --tile: clamp(70px, 25vw - 9px, 94px); }
 
 body.names .card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  gap: 7px;
+  justify-content: center;
+  gap: 5px;
   aspect-ratio: auto;
-  padding: 11px 3px 5px;
-  contain-intrinsic-size: auto 79px;
+  height: 80px;
+  padding: 6px 3px;
+  contain-intrinsic-size: auto 80px;
 }
 
 body.names .card .g { font-size: 26px; }
@@ -298,7 +299,7 @@ body.names .card .g { font-size: 26px; }
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   width: 100%;
-  height: 28px;
+  max-height: 28px;
   overflow: hidden;
   color: var(--muted);
   font-size: 11.5px;
@@ -313,11 +314,11 @@ body.names .card .g { font-size: 26px; }
 
 .card-name mark {
   background: transparent;
-  color: var(--vscode-list-highlightForeground, var(--focus));
+  color: var(--vscode-list-highlightForeground, var(--accent));
   font-weight: 600;
 }
 
-.card.selected .card-name mark { color: var(--vscode-list-focusHighlightForeground, var(--vscode-list-highlightForeground, inherit)); }
+.card.selected .card-name mark { color: inherit; }
 
 @media (hover: hover) {
   .card:hover { background: var(--vscode-list-hoverBackground, var(--subtle)); }
@@ -377,7 +378,7 @@ body.names .card .g { font-size: 26px; }
 .detail-head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 8px;
+  column-gap: 4px;
   align-items: center;
 }
 
@@ -391,7 +392,7 @@ body.names .card .g { font-size: 26px; }
   font-size: 36px;
 }
 
-.detail-text { min-width: 0; }
+.detail-text { min-width: 0; display: grid; gap: 2px; }
 
 .detail h2 {
   margin: 0;
@@ -406,13 +407,14 @@ body.names .card .g { font-size: 26px; }
 .detail p { margin: 0; }
 
 .detail-head .icon-button { color: var(--muted); }
-.detail-head { column-gap: 4px; }
+
 .detail-glyph { margin-right: 6px; }
 #favorite svg { fill: none; width: 18px; height: 18px; }
 #favorite[aria-pressed="true"] svg { fill: currentColor; }
 #favorite[aria-pressed="true"] { color: var(--vscode-charts-yellow, var(--accent)); }
 .snippet {
   display: flex;
+  min-height: 22px;
   align-items: center;
   gap: 2px;
   min-width: 0;
@@ -454,7 +456,7 @@ body.names .card .g { font-size: 26px; }
 .button:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
 .button:disabled { opacity: 0.5; cursor: default; }
 
-.hint { color: var(--muted); font-size: 12px; }
+.hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
 /* ---------- Toast ---------- */
 
@@ -488,7 +490,6 @@ body.names .card .g { font-size: 26px; }
 /* Wider panels (e.g. moved to the secondary sidebar or bottom panel): roomier tiles */
 @media (min-width: 520px) {
   :root { --tile: 52px; }
-  body.names { --tile: 92px; }
   .card .g { font-size: 26px; }
 }
 
@@ -499,6 +500,9 @@ body.names .card .g { font-size: 26px; }
 @media (max-width: 280px) {
   .controls { gap: 0; }
   .detail-head { column-gap: 0; }
+  .detail-head > .icon-button { width: 24px; height: 26px; }
+  .detail h2 { font-size: 13px; }
+  .snippet code { font-size: 11px; }
   .detail-glyph { width: 44px; height: 44px; margin-right: 8px; font-size: 30px; }
   .actions .button { flex: 1 1 auto; font-size: 12px; }
 }

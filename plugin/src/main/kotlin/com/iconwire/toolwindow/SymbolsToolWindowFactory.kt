@@ -11,6 +11,7 @@ class SymbolsToolWindowFactory : ToolWindowFactory {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
         val panel = SymbolsPanel(project)
         val content = toolWindow.contentManager.factory.createContent(panel, "", false)
+        content.setDisposer(panel)
         content.setPreferredFocusableComponent(panel.browser.search.textEditor)
         toolWindow.contentManager.addContent(content)
         panel.browser.installActions(toolWindow)

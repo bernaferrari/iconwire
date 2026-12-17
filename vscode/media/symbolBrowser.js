@@ -68,6 +68,7 @@
 
   function postFilter() {
     applyAppearance();
+    if (!detail.hidden) insert.disabled = true;
     vscode.postMessage({ type: "filter", style: currentStyle, filled: currentFilled, size: currentSize });
   }
 
@@ -212,6 +213,7 @@
     card.setAttribute("aria-pressed", "true");
     if (selectedName === card.dataset.name && !detail.hidden) return;
     selectedName = card.dataset.name;
+    insert.disabled = true;
     vscode.postMessage({ type: "select", name: selectedName });
   }
 
@@ -225,18 +227,19 @@
     vscode.postMessage({ type: "deselect" });
   }
 
-  function showActions({ target, needsImport, checking, hint }) {
+  function showActions({ target, needsImport, checking, hint, retry }) {
+    $("retryPreview").hidden = !retry;
     actions.hidden = !target;
     insert.disabled = !target || !!checking;
     insert.textContent = checking ? "Checking…" : needsImport ? "Add & insert" : "Insert icon";
     addMultiple.hidden = target !== "flutter";
-    addMultiple.disabled = addMultiple.hidden;
+    addMultiple.disabled = addMultiple.hidden || !!checking;
     actionHint.textContent = hint || "Open a Kotlin or Flutter Dart file to insert this icon.";
     actionHint.hidden = !!target;
   }
 
   function canInsert() {
-    return !detail.hidden && !insert.disabled;
+    return !grid.inert && !detail.hidden && !insert.disabled;
   }
 
   grid.addEventListener("click", (event) => {
@@ -303,9 +306,27 @@
   // ---- Toolbar ----
 
   let searchTimer;
+  let pendingKey;
+
+  function beginSearch() {
+    clearTimeout(searchTimer);
+    pendingKey = undefined;
+    grid.inert = true;
+  }
+
+  function focusResult(key) {
+    const selected = key === "ArrowDown" && grid.querySelector(".card.selected");
+    const card = selected || grid.querySelector(".card");
+    if (!card) return;
+    if (key === "Enter") select(card);
+    else setFocusable(card);
+    card.focus();
+  }
+
+  search.addEventListener("blur", () => { pendingKey = undefined; });
   search.addEventListener("input", () => {
     clear.hidden = !search.value;
-    clearTimeout(searchTimer);
+    beginSearch();
     searchTimer = setTimeout(() => {
       results.scrollTop = 0;
       vscode.postMessage({ type: "search", query: search.value });
@@ -313,12 +334,11 @@
   });
 
   search.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown") {
-      const first = grid.querySelector(".card.selected") || grid.querySelector(".card");
-      if (first) { event.preventDefault(); setFocusable(first); first.focus(); }
-    } else if (event.key === "Enter") {
-      const first = grid.querySelector(".card");
-      if (first) { event.preventDefault(); select(first); first.focus(); }
+    if (event.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "Enter") {
+      event.preventDefault();
+      if (grid.inert) pendingKey = event.key;
+      else focusResult(event.key);
     } else if (event.key === "Escape" && search.value) {
       event.preventDefault();
       event.stopPropagation();
@@ -327,7 +347,7 @@
   });
 
   function setQuery(value) {
-    clearTimeout(searchTimer);
+    beginSearch();
     search.value = value;
     clear.hidden = !value;
     results.scrollTop = 0;
@@ -369,6 +389,7 @@
   $("copy").addEventListener("click", () => vscode.postMessage({ type: "copy", code: currentCode }));
   $("favorite").addEventListener("click", () => vscode.postMessage({ type: "favorite" }));
   $("deselect").addEventListener("click", deselect);
+  $("retryPreview").addEventListener("click", () => vscode.postMessage({ type: "retryPreview" }));
   $("emptyAction").addEventListener("click", () => vscode.postMessage({ type: "refresh" }));
 
   document.addEventListener("keydown", (event) => {
@@ -401,7 +422,7 @@
         currentStyle = message.style;
         currentFilled = message.filled;
         currentSize = message.size;
-        search.value = message.query || "";
+        if (!grid.inert) search.value = message.query || "";
         clear.hidden = !search.value;
         if (typeof message.showNames === "boolean") showNames = message.showNames;
         applyNames();
@@ -415,6 +436,8 @@
         }
         break;
       case "icons":
+        if (message.query !== search.value) break;
+        grid.inert = false;
         loaded = true;
         progress.hidden = true;
         icons = message.icons || [];
@@ -423,6 +446,8 @@
         total = message.total || icons.length;
         search.placeholder = `Search ${total.toLocaleString()} symbols`;
         renderIcons();
+        if (pendingKey) focusResult(pendingKey);
+        pendingKey = undefined;
         break;
       case "clearPreview":
         selectedName = null;
@@ -443,9 +468,9 @@
           ? `${status} · ${message.backend}\n${message.destination}` : "";
         $("name").textContent = (message.name || "").replace(/_/g, " ");
         $("name").title = `${message.name} · U+${(message.codepoint || "").toUpperCase()}`;
-        $("code").textContent = currentCode;
+        $("code").textContent = message.checking ? "Checking project…" : currentCode;
         $("code").title = destination ? `${currentCode} · ${destination}` : currentCode;
-        $("code").closest(".snippet").hidden = !currentCode;
+        $("code").closest(".snippet").hidden = !currentCode && !message.checking;
         insert.title = destination;
         insert.setAttribute("aria-description", destination);
         $("copy").hidden = !currentCode;
@@ -459,6 +484,7 @@
             summary.textContent = "";
             break;
           case "error":
+            pendingKey = undefined;
             progress.hidden = true;
             loaded = false;
             grid.replaceChildren();
@@ -469,6 +495,7 @@
             showToast(message.message || "");
             break;
           default:
+            if (message.kind === "count" && message.query !== search.value) break;
             summary.textContent = popularCount > 0 || icons.length === 0 ? "" : message.message || "";
             summary.hidden = !summary.textContent;
         }

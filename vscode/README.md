@@ -1,29 +1,23 @@
 # IconWire for VS Code
 
+[Browse symbols on the IconWire website](https://iconwire.vercel.app/)
+
 Search Material Symbols, insert a Dart widget or Kotlin reference, and preview migrations from `Icons.*`. The browser supports Flutter, Jetpack Compose, and Compose Multiplatform.
 
-![The IconWire symbol browser in dark and light themes. Left: the Popular section with Favorite selected and Fill on, showing the code it inserts and the Insert Icon action. Right: a search for "arrow" in the Rounded style, with the matching part of each name highlighted and Arrow Forward selected.](images/symbol-browser.png)
-
-> This guide shows the development version on `main`. To try the updated browser before the next release, [build the extension from source](#build-from-source).
+![The IconWire symbol browser in dark and light themes. Left: the Popular section with Favorite selected and Fill on, showing the code it inserts and the Insert icon action. Right: a search for "arrow" in the Rounded style, with the matching part of each name highlighted and Arrow Forward selected.](images/symbol-browser.png)
 
 ## Requirements
 
-- For v0.0.1 or a source build, put the [`iconwire` CLI](https://github.com/bernaferrari/iconwire#install) on your `PATH` or set `iconwire.cliPath`. The release workflow on `main` bundles the CLI in the VSIX.
+- IconWire includes the CLI for macOS (Apple silicon and Intel), Linux x64 and Windows x64. Set `iconwire.cliPath` to use a separate installation.
 - **Flutter:** a Flutter SDK with Dart 3.11 or later, and `dart` on the extension host's `PATH`.
 - **Compose:** nothing extra. To choose the module or icons folder, add an `iconwire.toml` at your Gradle project root (copy [`iconwire.toml.example`](https://github.com/bernaferrari/iconwire/blob/main/iconwire.toml.example)).
 - Git with a clean worktree when generating new icons or applying a migration.
 
 ## Getting started
 
-1. Download `iconwire-vscode.vsix` from the [latest release](https://github.com/bernaferrari/iconwire/releases/latest).
-2. Choose **Extensions → ⋯ → Install from VSIX…** and select the downloaded file. You can also install it from your terminal.
-
-   ```sh
-   code --install-extension iconwire-vscode.vsix
-   ```
-
-3. Open your project folder. For Flutter, run `flutter pub get` first.
-4. Click **IconWire** in the Activity Bar (or run **IconWire: Open Material Symbols Browser**). The first load downloads the symbol index and preview fonts, which takes a few seconds.
+1. Install **IconWire** from the Extensions view.
+2. Open your project folder. For Flutter, run `flutter pub get` first.
+3. Click **IconWire** in the Activity Bar (or run **IconWire: Open Material Symbols Browser**). The first load downloads the symbol index and preview fonts, which takes a few seconds.
 
 ## Using the symbol browser
 
@@ -38,7 +32,7 @@ Select an icon to preview it and copy its code. Click the star to save it as a f
 | Button | What it does |
 | --- | --- |
 | **Insert icon** | Inserts the icon at the cursor in the active Dart or Kotlin file. |
-| **Add & insert** | Generates a missing Kotlin symbol and inserts it into the active project. |
+| **Add & insert** | Generates a missing Dart widget or Kotlin symbol and inserts it at the cursor. |
 | **Add multiple…** | Select Flutter symbols to preview and generate together using the current style, fill, and optical size. |
 
 You can also insert the selected icon from the editor’s right-click menu.

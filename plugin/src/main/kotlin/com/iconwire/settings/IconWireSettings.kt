@@ -12,7 +12,7 @@ class IconWireSettings : PersistentStateComponent<IconWireSettings.State> {
     data class State(
         var favorites: List<String> = emptyList(),
         var recent: List<String> = emptyList(),
-        var browserView: String = "COMPACT",
+        var browserView: String = "GRID",
         var cliPath: String = "",
         var defaultStyle: String = "Outlined",
         var defaultSize: Int = 24,

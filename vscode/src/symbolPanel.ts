@@ -21,6 +21,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   private config: ProjectConfig = {};
   private state: BrowserState = this.initialBrowserState();
   private filtersChanged = false;
+  private catalogRevision = 0;
   private previewRevision = 0;
   private lastSelection?: SymbolEntry;
   private visibleIcons: SymbolEntry[] = [];
@@ -56,9 +57,14 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     const configListener = vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("iconwire.showNames")) this.post({ type: "names", value: this.showNames() });
     });
-    webviewView.onDidDispose(() => configListener.dispose());
-
-
+    webviewView.onDidDispose(() => {
+      configListener.dispose();
+      if (this.view === webviewView) {
+        this.view = undefined;
+        this.catalogRevision++;
+        this.previewRevision++;
+      }
+    });
   }
 
   updateEditorPreview(): void {
@@ -112,6 +118,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   }
 
   private async bootstrap(refresh = false): Promise<void> {
+    const revision = ++this.catalogRevision;
     const cli = this.catalogCli();
     if (!cli) {
       this.post({ type: "status", kind: "error", message: "Open a workspace folder to browse symbols." });
@@ -124,6 +131,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       cli.indexExport(refresh),
       cli.exportConfig(),
     ]);
+    if (revision !== this.catalogRevision) return;
 
     if (config) {
       this.config = config;
@@ -163,8 +171,10 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         break;
       case "search":
         this.state.query = String(message.query ?? "");
-        this.updateResults();
-        if (this.index.length) { this.postResultCount(); }
+        if (this.index.length) {
+          this.updateResults();
+          this.postResultCount();
+        }
         break;
       case "filter":
         if (message.style !== "outlined" && message.style !== "rounded" && message.style !== "sharp") { return; }
@@ -208,6 +218,9 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
           .getConfiguration("iconwire")
           .update("showNames", Boolean(message.value), vscode.ConfigurationTarget.Global);
         break;
+      case "retryPreview":
+        this.updateEditorPreview();
+        break;
       case "refresh":
         await this.bootstrap(true);
         break;
@@ -229,7 +242,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     const message = this.state.query.trim()
       ? `${count.toLocaleString()} ${count === 1 ? "result" : "results"}`
       : `${this.index.length.toLocaleString()} symbols loaded`;
-    this.post({ type: "status", kind: "count", message });
+    this.post({ type: "status", kind: "count", query: this.state.query, message });
   }
 
   private savedNames() {
@@ -260,15 +273,15 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
   private postPreview(entry: SymbolEntry): void {
     const revision = ++this.previewRevision;
     const active = vscode.window.activeTextEditor?.document;
-    const root = flutterRoot(active);
-    const target = active?.languageId === "kotlin" ? "kotlin" : active && root ? "flutter" : undefined;
+    const root = active?.languageId === "dart" ? flutterRoot(active) : undefined;
+    const target = active?.languageId === "kotlin" ? "kotlin" : root ? "flutter" : undefined;
     const code = target
       ? ""
       : insertCode(entry.name, this.state.style, this.state.filled, this.state.size, this.config);
     const preview = {
       type: "preview",
       favorite: this.storage?.get<string[]>("favorites", []).includes(entry.name),
-      checking: target === "kotlin",
+      checking: !!target,
       name: entry.name,
       codepoint: entry.codepoint,
       code,
@@ -288,7 +301,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         void this.kotlinSymbol(cli, entry, { ...this.state }).then((symbol) => {
           if (current()) this.post({ ...preview, checking: false, code: symbol.code, needsImport: !symbol.exists, destination: symbol.destination, backend: symbol.backend });
         }, (error: unknown) => {
-          if (current()) this.post({ ...preview, checking: false, target: undefined,
+          if (current()) this.post({ ...preview, checking: false, target: undefined, retry: true,
             hint: error instanceof Error ? error.message : "Could not read the active project." });
         });
       }
@@ -296,11 +309,11 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     if (target === "flutter" && root) {
       void describeFlutterSymbol(root, entry.name, this.state).then((description) => {
         if (revision === this.previewRevision && this.lastSelection?.name === entry.name) {
-          this.post({ ...preview, ...description });
+          this.post({ ...preview, ...description, checking: false });
         }
       }, () => {
         if (revision === this.previewRevision && this.lastSelection?.name === entry.name) {
-          this.post({ ...preview, hint: "Could not read the Flutter project. Run iconwire doctor.", target: undefined });
+          this.post({ ...preview, checking: false, retry: true, hint: "Could not read the Flutter project. Run iconwire doctor.", target: undefined });
         }
       });
     }
@@ -319,6 +332,7 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
     while (popularCount < icons.length && popular.has(icons[popularCount].name)) popularCount++;
     this.post({
       type: "icons",
+      query: this.state.query,
       popularCount,
       savedCount,
       total: this.index.length,
@@ -351,8 +365,11 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
         return;
       }
       const code = await insertFlutterSymbol(editor, root, entry.name, { ...this.state });
-      if (code) this.remember(entry.name);
-      if (code) this.post({ type: "status", kind: "toast", message: `Inserted ${code}` });
+      if (code) {
+        this.remember(entry.name);
+        this.post({ type: "status", kind: "toast", message: `Inserted ${code}` });
+        this.updateEditorPreview();
+      }
       return;
     }
     if (!entry || !cli || !editor || editor.document.languageId !== "kotlin") {
@@ -532,10 +549,11 @@ export class SymbolBrowserProvider implements vscode.WebviewViewProvider {
       </button>
     </div>
     <div class="actions" hidden>
-      <button id="insert" class="button primary" type="button" disabled>Insert Icon</button>
+      <button id="insert" class="button primary" type="button" disabled>Insert icon</button>
       <button id="addMultiple" class="button secondary" type="button" hidden disabled>Add multiple…</button>
     </div>
-    <p id="actionHint" class="hint" hidden>Open a Kotlin or Flutter Dart file to insert this icon.</p>
+    <button id="retryPreview" class="button secondary" type="button" hidden>Retry preview</button>
+    <p id="actionHint" class="hint" role="status" hidden>Open a Kotlin or Flutter Dart file to insert this icon.</p>
   </footer>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script nonce="${nonce}">
