@@ -248,12 +248,26 @@ span {
   font-size: 3vw;
   font-weight: 630;
 }
-.editors img {
-  display: block;
-  height: 700px;
+.editors div {
+  display: flex;
+  align-items: end;
+  overflow: hidden;
+  width: 344px;
+  height: 661px;
+  background: var(--shot) top / 100% auto no-repeat;
   margin-top: 1.6vw;
   border-radius: 1.4vw;
   box-shadow: 0 0 0 1px #80809840;
+}
+/* Keep the action bars visible while cropping the scrollable icon grids. */
+.editors div::after {
+  content: "";
+  width: 100%;
+  height: 94px;
+  background: var(--shot) bottom / 100% auto no-repeat;
+}
+.editors .vscode::after {
+  height: 118px;
 }
 .dark {
   color: #f1f1f6;

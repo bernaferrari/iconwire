@@ -54,8 +54,8 @@ const layouts = {
     <code>Icon(Icons.Outlined.Settings, …)</code><span>→</span><code>Icon(OutlinedSettings, …)</code>
   </section>`,
   editors: (theme) => `
-    <section>Android Studio<img src="public/screenshots/android-studio-${theme}.png" alt=""></section>
-    <section>VS Code<img src="public/screenshots/vscode-${theme}.png" alt=""></section>`,
+    <section>Android Studio<div class="android-studio" style="--shot: url(public/screenshots/android-studio-${theme}.png)"></div></section>
+    <section>VS Code<div class="vscode" style="--shot: url(public/screenshots/vscode-${theme}.png)"></div></section>`,
   variants: ["outlined", "rounded", "sharp"]
     .map(
       (style) =>
@@ -83,7 +83,7 @@ const layouts = {
 
 const outputs = [
   ...["light", "dark"].flatMap((theme) => [
-    ["editors", 760, 780, 2, `../docs/images/editors-${theme}.png`, theme],
+    ["editors", 760, 743, 2, `../docs/images/editors-${theme}.png`, theme],
     ["migration", 760, 188, 2, `../docs/images/migration-${theme}.png`, theme],
     ["variants", 760, 174, 2, `../docs/images/variants-${theme}.png`, theme],
   ]),
