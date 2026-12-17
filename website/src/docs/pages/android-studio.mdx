@@ -1,0 +1,23 @@
+## Install the plugin
+
+Open **Settings → Plugins → Marketplace**, search for [IconWire](https://plugins.jetbrains.com/plugin/37413-iconwire) and choose **Install**. Restart the IDE if prompted.
+
+Open your Gradle project, then choose **Tools → IconWire → Open Material Symbols**. The first search downloads the catalog and preview fonts.
+
+## Browse the catalog
+
+Open the grid menu beside the filters to switch between **Grid with Names**, **Icons Only** and **List**. The plugin remembers your choice.
+
+Search for `heart`, select **Favorite** and toggle **Fill**. Use the star beside the preview to save it. The star and clock in the title bar filter the catalog to favorites or recent inserts. Click the active filter again to return to all symbols.
+
+## Insert a Kotlin reference
+
+Place one cursor in a writable Kotlin file. Choose **Insert icon** to reuse a symbol or **Add & insert** to generate its source file first. Both actions add the import when needed.
+
+Open the arrow next to the button for **Import only** or **Copy name**. To copy the Kotlin reference, use the button beside the code in the preview.
+
+## Troubleshoot setup
+
+If the catalog is empty, refresh it from the title bar. If a preview fails, check **Settings → Tools → IconWire** for an outdated CLI path, then choose **Retry preview**.
+
+For multi-module projects, set the [target module and icons folder](/docs/configuration) before generating files.

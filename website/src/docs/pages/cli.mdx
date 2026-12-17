@@ -1,0 +1,40 @@
+## Download the CLI
+
+Each editor extension bundles its own CLI. For terminal commands, download the binary for your machine.
+
+- [macOS · Apple silicon](https://github.com/bernaferrari/iconwire/releases/latest/download/iconwire-macos-aarch64)
+- [macOS · Intel](https://github.com/bernaferrari/iconwire/releases/latest/download/iconwire-macos-x86_64)
+- [Linux · x64](https://github.com/bernaferrari/iconwire/releases/latest/download/iconwire-linux-x86_64)
+- [Windows · x64](https://github.com/bernaferrari/iconwire/releases/latest/download/iconwire-windows-x86_64.exe)
+
+Rename the file to `iconwire` or `iconwire.exe` on Windows. Put it in a folder on your PATH. On macOS or Linux, run `chmod +x iconwire` in that folder.
+
+## Check your environment
+
+From the Flutter package or Gradle project root, check the installed version and project setup.
+
+```sh
+iconwire --version
+iconwire doctor --project .
+```
+
+## Preview an import
+
+Find a symbol, then check the destination without writing files.
+
+```sh
+iconwire search "arrow back"
+iconwire import arrow_back --style rounded --dry-run
+```
+
+When the destination looks right, commit or stash pending Git changes and apply the same import.
+
+```sh
+iconwire import arrow_back --style rounded --auto-yes
+```
+
+The CLI writes source files. Add the generated [Flutter widget](/docs/flutter) or [Compose vector](/docs/compose) where you want to display it.
+
+## Work offline
+
+Run `iconwire --offline search home` to use cached data. If a required download is missing, connect to the internet and repeat the command without `--offline`.

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && tsx render.tsx",
+    "build": "tsc --noEmit && vite build && tsx render.tsx && vite build --ssr src/docs/render.tsx --outDir node_modules/.docs-ssr && node node_modules/.docs-ssr/render.js",
     "preview": "vite preview",
     "predev": "node symbols.mjs",
     "prebuild": "node symbols.mjs"
@@ -17,6 +17,8 @@
     "@tanstack/react-virtual": "^3.15.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "fumadocs-core": "^17.0.1",
+    "fumadocs-ui": "^17.0.1",
     "lucide-react": "^1.93.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -24,12 +26,15 @@
   },
   "devDependencies": {
     "@material-symbols/svg-400": "^0.51.0",
+    "@mdx-js/rollup": "^3.1.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "prettier": "^3.10.3",
+    "shiki": "^4.6.1",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",

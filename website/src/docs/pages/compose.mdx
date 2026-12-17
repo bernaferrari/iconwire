@@ -1,0 +1,34 @@
+## Generate a vector
+
+Open your Gradle project in [Android Studio](/docs/android-studio) or [VS Code](/docs/vscode). For a terminal preview, run the following command from the Gradle root.
+
+```sh
+iconwire import home --dry-run
+```
+
+Check the destination module and package. Run `iconwire import home --auto-yes` from a clean Git worktree to create the vector.
+
+## Use the generated icon
+
+For an app with namespace `com.example` and the default icons folder, use this import and reference inside your composable.
+
+```kotlin
+import com.example.ui.icons.OutlinedHome
+
+// Inside a composable
+Icon(OutlinedHome, contentDescription = "Home")
+```
+
+## Compose Multiplatform
+
+Choose the module containing your shared UI and point `icons_dir` at its common source set. For example, put this in `iconwire.toml` at the Gradle root.
+
+```toml
+module = ":composeApp"
+icons_dir = "src/commonMain/kotlin/com/example/ui/icons"
+package = "com.example.ui.icons"
+```
+
+## Choose an output mode
+
+Use `vector` for local Kotlin properties. Use `xml` for Android drawable resources, `library` for the compose-icons dependency or `font` for local variable fonts. Set `output_mode` in [configuration](/docs/configuration) before importing.

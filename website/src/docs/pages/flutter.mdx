@@ -1,0 +1,31 @@
+## Prepare the package
+
+Use a Flutter SDK with Dart 3.11 or later. Open the folder containing `pubspec.yaml` and run `flutter pub get`. In a workspace, run commands from the individual Flutter package.
+
+If VS Code can’t find Dart, set `ICONWIRE_DART` to the full path of the Dart executable and restart the editor.
+
+## Generate a widget
+
+Use [VS Code](/docs/vscode) or preview the files with the [CLI](/docs/cli).
+
+```sh
+iconwire import home --dry-run
+```
+
+After checking the paths, run `iconwire import home --auto-yes` with a clean Git worktree. The first import creates `lib/iconwire/home.dart` and a shared base class in `lib/iconwire/symbol_icon.dart`.
+
+## Use the widget
+
+From `lib/main.dart`, import the generated file and use the widget in your tree.
+
+```dart
+import 'iconwire/home.dart';
+
+const home = HomeIcon(size: 24, semanticLabel: 'Home');
+```
+
+The widget inherits size and color from `IconTheme`. Use `HomeIcon.data` to store the outline as a value. No new font assets or package dependencies are required.
+
+## Choose variants
+
+The default style is outlined and unfilled. Adding `--filled` puts the widget in `lib/iconwire/filled/home.dart`. Use [configuration](/docs/configuration#flutter-layout) to change how variants are organized.

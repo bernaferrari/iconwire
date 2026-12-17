@@ -1,0 +1,25 @@
+## Install the extension
+
+Install [IconWire from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire). Open the folder containing `pubspec.yaml` or your Gradle settings. For Flutter, run `flutter pub get` and make sure `dart` is on the extension host’s PATH.
+
+Open **IconWire** in the Activity Bar or run **IconWire: Open Material Symbols Browser** from the Command Palette.
+
+## Find a symbol
+
+Try searching for `heart` to find **Favorite**. Pick a style, toggle **Fill** and set the optical size. This changes the shape of the glyph. Set its display size separately in your app.
+
+Use the grid button to hide or show names. Click the star beside the preview to save a favorite. Clear the search to find favorites and recent inserts.
+
+## Insert or copy
+
+Place one cursor in a writable Dart or Kotlin file. Select a symbol to preview its code, then choose **Insert icon** to reuse a file or **Add & insert** to generate one. The copy button beside the preview copies the reference without editing your file.
+
+For several Flutter widgets, choose **Add multiple…**, select the symbols and review the file list before choosing **Add symbols**.
+
+## Keyboard shortcuts
+
+Press **/** to focus search and **Down** to move into the grid. Use the arrow keys to browse, **Enter** to insert and **Esc** to close the preview or clear your search.
+
+## Fix a missing preview
+
+Check the active file and project folder. If you set `iconwire.cliPath`, confirm that it points to a working executable or clear it to use the bundled CLI. Choose **Retry preview** after correcting the problem.

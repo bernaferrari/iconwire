@@ -1,0 +1,36 @@
+## Choose your editor
+
+Both extensions include the CLI. Choose your editor for setup instructions.
+
+<Cards>
+  <Card title="VS Code" href="/docs/vscode" description="Flutter and Compose" />
+  <Card
+    title="Android Studio"
+    href="/docs/android-studio"
+    description="Jetpack Compose and Multiplatform"
+  />
+</Cards>
+
+## Downloads
+
+Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire) or [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37413-iconwire). To install manually, download the [VSIX or plugin ZIP from the latest release](https://github.com/bernaferrari/iconwire/releases/latest).
+
+For a terminal installation, [choose your operating system](/docs/cli#download-the-cli).
+
+## Insert your first symbol
+
+1. Open your project folder. For Flutter, run `flutter pub get` first.
+2. Place the cursor in a Dart widget tree or a Kotlin composable. Open **IconWire** in VS Code or **Material Symbols** in Android Studio.
+3. Search for `home`. Pick **Outlined**, leave **Fill** off and select **Home**.
+4. Choose **Add & insert** to generate the file and insert its reference. If the icon already exists, choose **Insert icon**.
+
+<Callout>
+  Commit or stash pending changes before generating files. The first search
+  needs an internet connection to download the catalog and preview fonts.
+</Callout>
+
+## Check the result
+
+In [Flutter](/docs/flutter), the new widget lives in `lib/iconwire/home.dart`. In [Compose](/docs/compose), the default output is a Kotlin `ImageVector` in your module’s `ui/icons` folder. Commit the generated files with your app.
+
+Already using `Icons.*`? [Preview a migration](/docs/migration) to see which references IconWire can replace.

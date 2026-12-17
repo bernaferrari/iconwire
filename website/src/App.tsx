@@ -1,5 +1,4 @@
 import {
-  ArrowUpRight,
   ArrowRight,
   BookOpen,
   Download,
@@ -14,13 +13,13 @@ import { Button, buttonVariants } from "./components/ui/button";
 import { Playground, Glyph, CopyButton } from "./Playground";
 import { artwork } from "./catalog.json";
 const repo = "https://github.com/bernaferrari/iconwire";
-const docs = repo + "#readme";
-const release = repo + "/releases/latest";
+const docs = "/docs";
+const downloads = docs + "#downloads";
 export const markdown = `# IconWire
 
 Generate local Dart widgets or Kotlin ImageVectors for Flutter, Jetpack Compose, and Compose Multiplatform. Only the icons you use go into your project.
 
-[Download IconWire](${release}) · [Read the docs](${docs})
+[Download IconWire](https://iconwire.vercel.app/docs#downloads) · [Read the docs](https://iconwire.vercel.app/docs)
 
 Preview an import from your project root.
 
@@ -30,7 +29,7 @@ Preview an existing app's migration before applying changes from a clean Git wor
 
     iconwire migrate --dry-run
 
-[Migration guide](${repo}#migrate-existing-icons)
+[Migration guide](https://iconwire.vercel.app/docs/migration)
 `;
 function ThemeToggle() {
   function toggle() {
@@ -117,20 +116,20 @@ const installs = [
   {
     title: "VS Code",
     icon: CodeXml,
-    body: "Install the VSIX from Extensions, then open IconWire in the Activity Bar.",
+    body: "Install IconWire from Extensions, then open it in the Activity Bar.",
     path: "vscode",
   },
   {
     title: "Android Studio",
     icon: Smartphone,
-    body: "Choose Install Plugin from Disk in Settings → Plugins and select the ZIP.",
-    path: "plugin",
+    body: "Find IconWire in Settings → Plugins → Marketplace, then open Material Symbols.",
+    path: "android-studio",
   },
   {
     title: "Command line",
     icon: Terminal,
     body: "Download the binary for your platform, rename it to iconwire and add it to your PATH.",
-    path: "",
+    path: "cli",
   },
 ];
 export default function App() {
@@ -146,7 +145,6 @@ export default function App() {
           ].map(([url, text]) => (
             <a key={text} href={url}>
               {text}
-              {url === docs && <ArrowUpRight size={15} />}
             </a>
           ))}
         </nav>
@@ -200,9 +198,9 @@ export default function App() {
           <p>Download the latest release for your editor or terminal.</p>
           <a
             className={buttonVariants({ size: "lg" }) + " primary"}
-            href={release}
+            href={downloads}
           >
-            View downloads <ArrowUpRight />
+            View downloads <ArrowRight />
           </a>
           <div className="install-grid">
             {installs.map(({ title, icon: Icon, body, path }) => (
@@ -210,17 +208,13 @@ export default function App() {
                 <Icon />
                 <h3>{title}</h3>
                 <p>{body}</p>
-                <a
-                  href={path ? repo + "/tree/main/" + path : repo + "#install"}
-                >
+                <a href={docs + "/" + path}>
                   Setup guide <ArrowRight size={15} />
                 </a>
               </article>
             ))}
           </div>
-          <p className="note">
-            Using the v0.0.1 editor packages? Install the CLI separately.
-          </p>
+          <p className="note">Both editor extensions include the CLI.</p>
         </section>
         <section className="migration">
           <div>
@@ -229,7 +223,7 @@ export default function App() {
               Preview replacements and dependency changes before you edit a
               file. Apply the migration from a clean Git worktree.
             </p>
-            <a href={repo + "#migrate-existing-icons"}>
+            <a href={docs + "/migration"}>
               Migration guide <ArrowRight size={15} />
             </a>
           </div>

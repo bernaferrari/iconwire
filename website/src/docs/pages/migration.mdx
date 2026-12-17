@@ -1,0 +1,29 @@
+## Scan and preview
+
+Open the project root with the [CLI](/docs/cli) installed. These commands report existing references and proposed changes without editing your project.
+
+```sh
+iconwire scan
+iconwire migrate --dry-run
+```
+
+In an editor, open IconWire settings and choose **Migrate Icons…** to select the source and destination.
+
+## Review the changes
+
+- **Flutter** — `Icon(Icons.home)` becomes `HomeIcon()` with a relative import. In VS Code you can also select Material Symbols from `material_symbols_icons`.
+- **Compose** — `Icons.Outlined.Settings` becomes `OutlinedSettings` with a local Kotlin import. Check any proposed Gradle dependency removals.
+
+Review skipped references and resolve scan warnings. In a mixed repository, run `iconwire flutter migrate --dry-run` or `iconwire compose migrate --dry-run` to target one framework.
+
+## Apply and test
+
+Commit or stash pending changes first. Apply only after the preview matches your intended scope. If you selected a framework explicitly, keep that selection when applying.
+
+```sh
+iconwire migrate --auto-yes
+git status --short
+git diff
+```
+
+Inspect the newly generated files as well as the diff. Run your app’s tests and check any screens that use filled, directional or custom-sized icons.

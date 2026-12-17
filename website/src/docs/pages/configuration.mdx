@@ -1,0 +1,38 @@
+## When to add a file
+
+Most projects can use the defaults. Add `iconwire.toml` when you need a specific Gradle module, a different output folder or a custom Dart file layout. Commit it with your project so the team generates icons consistently.
+
+## Compose module
+
+Place the file beside your Gradle settings. Paths are relative to the selected module. Change `:app` to the module that owns your UI.
+
+```toml
+module = ":app"
+icons_dir = "src/main/kotlin/ui/icons"
+default_style = "outlined"
+default_size = 24
+```
+
+Use `package` to override the generated Kotlin package. For shared Kotlin code, see the [Compose Multiplatform example](/docs/compose#compose-multiplatform).
+
+Check the resolved paths before generating files.
+
+```sh
+iconwire config --project .
+```
+
+## Flutter layout
+
+Place the file beside `pubspec.yaml`. Flutter packages only need the Flutter section.
+
+```toml
+[flutter]
+file_layout = "compact"
+file_case = "snake_case"
+```
+
+- `compact` writes `lib/iconwire/home.dart`.
+- `style_directories` writes `lib/iconwire/outlined/home.dart`.
+- `flat_prefix` writes `lib/iconwire/outlined_home.dart`.
+
+Run `iconwire flutter config` to inspect the selected package and its generated icons.

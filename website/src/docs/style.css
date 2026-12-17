@@ -1,0 +1,28 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@import "../fonts.css";
+@custom-variant dark (&:where(.dark, .dark *));
+@theme {
+  --font-sans: "Geist Variable", sans-serif;
+  --font-mono: "Geist Mono Variable", monospace;
+}
+:root {
+  --color-fd-primary: #6252eb;
+  --color-fd-ring: #766afa;
+  --color-fd-background: white;
+  --color-fd-muted: #f5f5fa;
+}
+.dark {
+  --color-fd-primary: #ab9aff;
+  --color-fd-background: #101016;
+  --color-fd-muted: #1c1c26;
+}
+h1,
+h2,
+h3 {
+  letter-spacing: -0.035em;
+}
+#nd-sidebar {
+  background: var(--color-fd-background);
+}
