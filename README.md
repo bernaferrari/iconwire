@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><img src="vscode/media/iconwire.png" width="32" align="absmiddle" alt=""> <strong>IconWire</strong></p>
+<h1 align="center"><img src="vscode/media/iconwire.png" width="32" align="absmiddle" alt=""> IconWire</h1>
 
 <p align="center">
   <a href="https://iconwire.vercel.app/">Browse icons</a> ·
