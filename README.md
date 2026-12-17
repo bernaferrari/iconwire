@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://iconwire.vercel.app/">Website</a></strong><br>
+  <a href="https://iconwire.vercel.app/">Browse icons</a> ·
   <a href="https://plugins.jetbrains.com/plugin/37413-iconwire">Android Studio</a> ·
   <a href="https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire">VS Code</a>
 </p>
