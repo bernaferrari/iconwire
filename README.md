@@ -10,6 +10,11 @@
   <a href="https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire">VS Code</a>
 </p>
 
+<p align="center">
+  <a href="https://plugins.jetbrains.com/plugin/37413-iconwire"><img src="https://img.shields.io/jetbrains/plugin/v/37413?label=JetBrains%20Marketplace" alt="JetBrains Marketplace version"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire"><img src="https://vsmarketplacebadges.dev/version/bernaferrari.iconwire.svg?label=VS%20Code%20Marketplace" alt="VS Code Marketplace version"></a>
+</p>
+
 Insert a Material Symbol at your cursor, or migrate an app full of `Icons.*` references. By default, IconWire generates a Dart widget or Kotlin `ImageVector` for each symbol you use. Commit the files with your app. You don’t need an icon font, an extra icon library, or IconWire at runtime.
 
 <p align="center">
