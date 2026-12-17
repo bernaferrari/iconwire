@@ -4,9 +4,8 @@
   <strong>Material Symbols as source code for Flutter, Jetpack Compose, and Compose Multiplatform.</strong>
 </p>
 
-<h3 align="center"><a href="https://iconwire.vercel.app/">Browse 4,300+ symbols on iconwire.vercel.app →</a></h3>
-
 <p align="center">
+  <strong><a href="https://iconwire.vercel.app/">Website</a></strong><br>
   <a href="https://plugins.jetbrains.com/plugin/37413-iconwire">Android Studio</a> ·
   <a href="https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire">VS Code</a>
 </p>
