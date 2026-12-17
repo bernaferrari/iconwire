@@ -1,4 +1,4 @@
-<h1 align="center"><img src="vscode/media/iconwire.png" width="32" alt=""> IconWire</h1>
+<h1 align="center"><img src="vscode/media/iconwire.png" width="32" align="absmiddle" alt=""> IconWire</h1>
 
 <p align="center">
   <strong>Material Symbols as source code for Flutter, Jetpack Compose, and Compose Multiplatform.</strong>
