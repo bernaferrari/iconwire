@@ -26,3 +26,11 @@ Edit the MDX guides in `src/docs/pages`. Register new pages in the ordered
 section search from this content. Vite compiles the docs separately from
 the playground. The static render step writes HTML for each guide and adds
 its URL to the sitemap. Vercel serves the pages without the .html suffix.
+
+## Promotional images
+
+Run `pnpm graphics` from this directory with Chrome installed. Set
+`CHROME_PATH` if the browser is in a custom location. Edit the layouts in
+`graphics.mjs` and the shared colors, shapes and typography in `graphics.css`.
+This regenerates `public/og.png` and the social preview, banner and how-it-works
+images in `../docs/images`. These styles are separate from the website UI.

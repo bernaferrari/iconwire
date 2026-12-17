@@ -2,6 +2,7 @@
   "name": "website",
   "version": "1.0.0",
   "scripts": {
+    "graphics": "node graphics.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build && tsx render.tsx && vite build --ssr src/docs/render.tsx --outDir node_modules/.docs-ssr && node node_modules/.docs-ssr/render.js",
     "preview": "vite preview",
