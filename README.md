@@ -4,17 +4,14 @@
   <strong>Material Symbols as source code for Flutter, Jetpack Compose, and Compose Multiplatform.</strong>
 </p>
 
+<h3 align="center"><a href="https://iconwire.vercel.app/">Browse 4,300+ symbols on iconwire.vercel.app →</a></h3>
+
 <p align="center">
-  <a href="https://iconwire.vercel.app/">Website</a> ·
-  <a href="#install">Install</a> ·
-  <a href="plugin/README.md">Android Studio</a> ·
-  <a href="vscode/README.md">VS Code</a> ·
-  <a href="#add-an-icon">CLI quickstart</a> ·
-  <a href="#migrate-existing-icons">Migration</a> ·
-  <a href="#use-iconwire-with-a-coding-agent">Coding agents</a>
+  <a href="https://plugins.jetbrains.com/plugin/37413-iconwire">Android Studio</a> ·
+  <a href="https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire">VS Code</a>
 </p>
 
-Search 4,300+ symbols and insert one at your cursor, or migrate an app full of `Icons.*` references. By default, IconWire generates a Dart widget or Kotlin `ImageVector` for each symbol you use. Commit the files with your app. You don’t need an icon font, an extra icon library, or IconWire at runtime.
+Insert a Material Symbol at your cursor, or migrate an app full of `Icons.*` references. By default, IconWire generates a Dart widget or Kotlin `ImageVector` for each symbol you use. Commit the files with your app. You don’t need an icon font, an extra icon library, or IconWire at runtime.
 
 <p align="center">
   <picture>
@@ -29,8 +26,8 @@ Install the extension for your editor or [download the standalone CLI](https://g
 
 | Tool | Works with | Installation |
 | --- | --- | --- |
-| [Android Studio](plugin/README.md) | Compose | Find [IconWire](https://plugins.jetbrains.com/plugin/37413-iconwire) in **Settings → Plugins → Marketplace**. |
-| [VS Code](vscode/README.md) | Flutter and Compose | Install [IconWire](https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire) from **Extensions**. |
+| Android Studio | Compose | Find [IconWire](https://plugins.jetbrains.com/plugin/37413-iconwire) in **Settings → Plugins → Marketplace**. |
+| VS Code | Flutter and Compose | Install [IconWire](https://marketplace.visualstudio.com/items?itemName=bernaferrari.iconwire) from **Extensions**. |
 | CLI | Flutter and Compose | Download the binary for your platform, rename it to `iconwire` (`iconwire.exe` on Windows), and put it on your `PATH`. On macOS and Linux, run `chmod +x iconwire` first. |
 
 > **Installing from GitHub?** The original v0.0.1 GitHub release needs a separate CLI installation. The marketplace packages include the CLI for macOS (Apple silicon and Intel), Linux x64 and Windows x64.
@@ -45,7 +42,7 @@ cargo install --locked --path cli
 iconwire --version
 ```
 
-Then follow the [Android Studio build instructions](plugin/README.md#build-from-source) or [VS Code build instructions](vscode/README.md#build-from-source). If your editor can’t find the CLI, set its full path in the IconWire settings.
+Build the Android Studio ZIP with `cd plugin && ./gradlew buildPlugin` or the VS Code package with `cd vscode && npm ci && npm run package` from the repository root. If your editor can’t find the CLI, set its full path in the IconWire settings.
 
 </details>
 
